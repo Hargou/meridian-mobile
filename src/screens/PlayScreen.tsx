@@ -1,0 +1,354 @@
+import * as Haptics from 'expo-haptics';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PlaceEditor } from '../components/PlaceEditor';
+import { TimeControls } from '../components/TimeControls';
+import { Avatar, Button } from '../components/ui';
+import { ZoomPhoto } from '../components/ZoomPhoto';
+import { resolveMediaUrl } from '../config';
+import { buildDraft, draftDelayMs, whenFromDraft } from '../lib/draft';
+import { formatCountdown, formatWhen } from '../lib/format';
+import { useSession } from '../session/SessionProvider';
+import { NEUTRAL_WHEN, type ClientState, type DraftInput, type WhenParts } from '../types';
+import { colors, fonts } from '../theme';
+
+type Tab = 'place' | 'when' | 'who';
+
+export function PlayScreen() {
+  const session = useSession();
+  const state = session.state;
+  const round = state?.round;
+  if (!state || !round) return null;
+  const roundKey = `${state.code}-${round.index}-${round.photoUrl}`;
+  return (
+    <GuessPanel
+      key={roundKey}
+      state={state}
+      serverOffset={session.serverOffset}
+      send={session.send}
+      leave={session.leave}
+    />
+  );
+}
+
+function GuessPanel({
+  state,
+  serverOffset,
+  send,
+  leave,
+}: {
+  state: ClientState;
+  serverOffset: number;
+  send: (message: { type: 'guess'; guess: DraftInput } | { type: 'draft'; guess: DraftInput } | { type: 'unlock' } | { type: 'reveal' }) => void;
+  leave: () => void;
+}) {
+  const round = state.round!;
+  const insets = useSafeAreaInsets();
+  const source = round.yourGuess ?? round.yourDraft;
+  const [tab, setTab] = useState<Tab>('place');
+  const [when, setWhen] = useState<WhenParts>(whenFromDraft(source));
+  const [lat, setLat] = useState<number | null>(source?.lat ?? null);
+  const [lng, setLng] = useState<number | null>(source?.lng ?? null);
+  const [placeName, setPlaceName] = useState('');
+  const [ownerId, setOwnerId] = useState<string | null>(source?.ownerId ?? null);
+  const [whereTouched, setWhereTouched] = useState(source?.lat != null && source?.lng != null);
+  const [whenTouched, setWhenTouched] = useState(source?.year != null);
+  const [pending, setPending] = useState(false);
+  const [confirmReveal, setConfirmReveal] = useState(false);
+  const showWho = Boolean(state.settings.guessOwner && round.ownerOptions.length > 0);
+  const locked = Boolean(round.yourGuess);
+  const live = useRef({ send, payload: null as DraftInput | null, armed: false, locked });
+
+  const payload = buildDraft({
+    whereTouched,
+    whenTouched,
+    lat,
+    lng,
+    when,
+    ownerId,
+    guessOwner: showWho,
+  });
+  live.current = { send, payload, armed: whereTouched || whenTouched, locked };
+
+  useEffect(() => {
+    if (!round.youShouldGuess || locked) return;
+    if (!whereTouched && !whenTouched) return;
+    const remain = round.endsAt == null ? Number.POSITIVE_INFINITY : round.endsAt - (Date.now() + serverOffset);
+    const delay = draftDelayMs(remain);
+    const id = setTimeout(() => {
+      const current = live.current;
+      if (!current.armed || current.locked || !current.payload) return;
+      current.send({ type: 'draft', guess: current.payload });
+    }, delay);
+    return () => clearTimeout(id);
+  }, [lat, lng, when, whereTouched, whenTouched, ownerId, locked, round.endsAt, round.youShouldGuess, serverOffset]);
+
+  useEffect(() => {
+    if (!round.endsAt || !round.youShouldGuess || locked) return;
+    const remain = round.endsAt - (Date.now() + serverOffset);
+    const id = setTimeout(() => {
+      const current = live.current;
+      if (!current.armed || current.locked || !current.payload) return;
+      current.send({ type: 'draft', guess: current.payload });
+    }, Math.max(0, remain));
+    return () => clearTimeout(id);
+  }, [round.endsAt, round.youShouldGuess, locked, serverOffset]);
+
+  const players = new Map(state.players.map((player) => [player.id, player]));
+  const guessers = round.guesserIds.map((id) => players.get(id)).filter((player) => player != null);
+  const canLock = whereTouched || whenTouched;
+  const summary = [
+    whereTouched && lat != null ? placeName || 'Pin dropped' : null,
+    whenTouched ? formatWhen(when.year, when.month, when.day, when.hour, when.minute) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return (
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <View style={styles.top}>
+        <Pressable accessibilityRole="button" onPress={() => confirmLeave(leave)} style={styles.leave}>
+          <Text style={styles.leaveText}>Leave</Text>
+        </Pressable>
+        <Text style={styles.round}>
+          Round {round.index}
+          <Text style={styles.roundTotal}> / {round.total}</Text>
+        </Text>
+        <Countdown endsAt={round.endsAt} offset={serverOffset} />
+      </View>
+      <View style={styles.pips}>
+        {Array.from({ length: round.total }, (_, index) => (
+          <View
+            key={index}
+            style={[styles.pip, index < round.index - 1 && styles.pipOn, index === round.index - 1 && styles.pipNow]}
+          />
+        ))}
+      </View>
+      <ZoomPhoto uri={resolveMediaUrl(round.photoUrl)} dark />
+      {round.youShouldGuess ? (
+        <View style={[styles.dock, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+          {round.youAreOwner && <Text style={styles.solo}>Solo practice — this one is yours. Guess anyway.</Text>}
+          {locked ? (
+            <View style={styles.locked}>
+              <Text style={styles.lockedKicker}>Locked in</Text>
+              <Text style={styles.lockedTitle}>{summary || 'Locked in'}</Text>
+              <Button kind="line" label="Undo" onPress={() => send({ type: 'unlock' })} />
+            </View>
+          ) : (
+            <>
+              <View style={styles.tabs}>
+                <TabButton label="Place" selected={tab === 'place'} onPress={() => setTab('place')} />
+                <TabButton label="When" selected={tab === 'when'} onPress={() => setTab('when')} />
+                {showWho && <TabButton label="Who" selected={tab === 'who'} onPress={() => setTab('who')} />}
+              </View>
+              <ScrollView style={styles.dockBody} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.whenScroll}>
+                {tab === 'place' && (
+                  <PlaceEditor
+                    lat={lat}
+                    lng={lng}
+                    placeName={placeName}
+                    color={state.you.color}
+                    mapHeight={210}
+                    countdown={<Countdown endsAt={round.endsAt} offset={serverOffset} />}
+                    onChange={(nextLat, nextLng, name) => {
+                      setLat(nextLat);
+                      setLng(nextLng);
+                      setPlaceName(name);
+                      setWhereTouched(true);
+                    }}
+                  />
+                )}
+                {tab === 'when' && (
+                  <TimeControls
+                    value={when}
+                    onChange={(next) => {
+                      setWhen(next);
+                      setWhenTouched(true);
+                    }}
+                  />
+                )}
+                {tab === 'who' && showWho && (
+                  <View style={styles.who}>
+                    {round.ownerOptions
+                      .filter((option) => option.id !== state.you.id)
+                      .map((option) => {
+                        const selected = ownerId === option.id;
+                        return (
+                          <Pressable
+                            key={option.id}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected }}
+                            onPress={() => setOwnerId(option.id)}
+                            style={[styles.pill, selected && styles.pillOn]}
+                          >
+                            <Avatar name={option.name} color={option.color} size={28} />
+                            <Text style={[styles.pillText, selected && styles.pillTextOn]}>{option.name}</Text>
+                          </Pressable>
+                        );
+                      })}
+                  </View>
+                )}
+              </ScrollView>
+              <Button
+                testID="lock-guess"
+                label={canLock ? 'Lock in' : 'Place a pin or set a time'}
+                disabled={pending || !canLock}
+                onPress={() => {
+                  if (!canLock || !live.current.payload) return;
+                  setPending(true);
+                  send({ type: 'guess', guess: live.current.payload });
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setTimeout(() => setPending(false), 700);
+                }}
+              />
+            </>
+          )}
+          {state.canControl && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                if (!confirmReveal) {
+                  setConfirmReveal(true);
+                  setTimeout(() => setConfirmReveal(false), 2800);
+                  return;
+                }
+                send({ type: 'reveal' });
+              }}
+              style={styles.early}
+            >
+              <Text style={styles.earlyText}>{confirmReveal ? 'Reveal now — tap again' : 'Reveal early'}</Text>
+            </Pressable>
+          )}
+        </View>
+      ) : (
+        <View style={[styles.dock, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+          <Text style={styles.lockedKicker}>{round.youAreOwner ? 'Your photo' : 'Watching'}</Text>
+          <Text style={styles.lockedTitle}>{round.youAreOwner ? 'Watching the table guess.' : 'You’ll play the next game.'}</Text>
+          {guessers.map((player) => (
+            <View key={player.id} style={styles.watchRow}>
+              <Avatar name={player.name} color={player.color} size={32} />
+              <Text style={styles.watchName}>{player.name}</Text>
+              <Text style={styles.watchState}>{round.lockedIds.includes(player.id) ? 'Locked in' : 'Looking'}</Text>
+            </View>
+          ))}
+          {state.canControl && (
+            <Button
+              kind="line"
+              label={confirmReveal ? 'Reveal now' : 'Reveal early'}
+              onPress={() => {
+                if (!confirmReveal) {
+                  setConfirmReveal(true);
+                  return;
+                }
+                send({ type: 'reveal' });
+              }}
+            />
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function TabButton({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="tab" accessibilityState={{ selected }} onPress={onPress} style={[styles.tab, selected && styles.tabOn]}>
+      <Text style={[styles.tabText, selected && styles.tabTextOn]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function Countdown({ endsAt, offset }: { endsAt: number | null; offset: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!endsAt) return;
+    const id = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(id);
+  }, [endsAt]);
+  if (!endsAt) return <Text style={styles.timer}>Untimed</Text>;
+  const remain = endsAt - (now + offset);
+  const clock = formatCountdown(remain);
+  return (
+    <Text style={[styles.timer, clock.urgent && styles.timerUrgent]} accessibilityLabel={`${clock.seconds} seconds remaining`}>
+      {clock.label}
+    </Text>
+  );
+}
+
+function confirmLeave(leave: () => void) {
+  Alert.alert('Leave this round?', 'Your guesses stay with the room until you rejoin.', [
+    { text: 'Stay', style: 'cancel' },
+    { text: 'Leave', style: 'destructive', onPress: leave },
+  ]);
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.stage },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, minHeight: 44 },
+  leave: { minHeight: 44, justifyContent: 'center', minWidth: 64 },
+  leaveText: { fontFamily: fonts.semibold, color: colors.cream, fontSize: 16 },
+  round: { fontFamily: fonts.semibold, color: colors.cream, fontSize: 15 },
+  roundTotal: { color: 'rgba(239,234,224,0.55)' },
+  timer: { fontFamily: fonts.serif, color: colors.cream, fontSize: 22, minWidth: 72, textAlign: 'right' },
+  timerUrgent: { color: '#f0a39b' },
+  pips: { flexDirection: 'row', gap: 4, paddingHorizontal: 16, paddingBottom: 8 },
+  pip: { flex: 1, height: 3, borderRadius: 2, backgroundColor: colors.stageLine },
+  pipOn: { backgroundColor: 'rgba(239,234,224,0.55)' },
+  pipNow: { backgroundColor: colors.accent },
+  dock: {
+    maxHeight: '54%',
+    backgroundColor: colors.paper,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    gap: 8,
+  },
+  dockBody: { flexGrow: 0, flexShrink: 1 },
+  whenScroll: { paddingBottom: 8 },
+  tabs: { flexDirection: 'row', gap: 8 },
+  tab: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  tabOn: { backgroundColor: colors.ink, borderColor: colors.ink },
+  tabText: { fontFamily: fonts.semibold, color: colors.ink, fontSize: 15 },
+  tabTextOn: { color: colors.cream },
+  solo: { fontFamily: fonts.medium, color: colors.inkSoft, fontSize: 14 },
+  locked: { gap: 8 },
+  lockedKicker: {
+    fontFamily: fonts.semibold,
+    color: colors.accent,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    fontSize: 12,
+  },
+  lockedTitle: { fontFamily: fonts.serif, fontSize: 26, lineHeight: 28, color: colors.ink },
+  who: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  pill: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: colors.line,
+    backgroundColor: colors.card,
+  },
+  pillOn: { backgroundColor: colors.ink, borderColor: colors.ink },
+  pillText: { fontFamily: fonts.semibold, color: colors.ink, fontSize: 15 },
+  pillTextOn: { color: colors.cream },
+  early: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  earlyText: { fontFamily: fonts.semibold, color: colors.accent, fontSize: 15 },
+  watchRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  watchName: { flex: 1, fontFamily: fonts.semibold, color: colors.ink, fontSize: 16 },
+  watchState: { fontFamily: fonts.medium, color: colors.muted, fontSize: 14 },
+});

@@ -1,0 +1,66 @@
+{
+  "expo": {
+    "name": "Meridian",
+    "slug": "meridian-mobile",
+    "scheme": "meridian",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "icon": "./assets/icon.png",
+    "backgroundColor": "#efeae0",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.meridian.mobile",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Meridian reads the date and place saved with your photos so friends can guess where and when a picture was taken. Nothing is uploaded until you accept a photo.",
+        "NSPhotoLibraryAddUsageDescription": "Meridian does not save photos to your library.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "app.meridian.mobile",
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#efeae0"
+      },
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.ACCESS_MEDIA_LOCATION",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#efeae0",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain"
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Meridian reads the date and place saved with your photos so friends can guess where and when a picture was taken. Nothing is uploaded until you accept a photo.",
+          "savePhotosPermission": "Meridian does not save photos to your library.",
+          "isAccessMediaLocationEnabled": true,
+          "granularPermissions": ["photo"]
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Meridian reads the date and place saved with your photos so friends can guess where and when a picture was taken. Nothing is uploaded until you accept a photo."
+        }
+      ]
+    ],
+    "extra": {
+      "apiOrigin": "https://meridian-production-c7d2064e.up.railway.app"
+    }
+  }
+}
