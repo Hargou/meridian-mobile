@@ -17,6 +17,7 @@ export function PlaceEditor({
   onChange,
   mapHeight = 220,
   countdown,
+  onMapGesture,
 }: {
   lat: number | null;
   lng: number | null;
@@ -25,6 +26,7 @@ export function PlaceEditor({
   onChange: (lat: number, lng: number, placeName: string) => void;
   mapHeight?: number;
   countdown?: ReactNode;
+  onMapGesture?: (active: boolean) => void;
 }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<PlaceHit[]>([]);
@@ -112,6 +114,7 @@ export function PlaceEditor({
         onPick={(nextLat, nextLng) => void choose(nextLat, nextLng)}
         onDrag={(_id, nextLat, nextLng) => void choose(nextLat, nextLng)}
         countdown={countdown}
+        onGestureActive={onMapGesture}
       />
       <Text style={styles.caption}>{placeName || 'Tap the map to drop a pin.'}</Text>
     </View>

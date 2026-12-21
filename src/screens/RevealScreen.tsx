@@ -18,6 +18,7 @@ export function RevealScreen() {
   const reveal = state?.reveal;
   const [now, setNow] = useState(Date.now());
   const [zoom, setZoom] = useState(false);
+  const [mapGesture, setMapGesture] = useState(false);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 500);
@@ -67,6 +68,7 @@ export function RevealScreen() {
   return (
     <ScrollView
       style={styles.screen}
+      scrollEnabled={!mapGesture}
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 }]}
     >
       <View style={styles.mast}>
@@ -80,7 +82,7 @@ export function RevealScreen() {
           <ZoomPhoto uri={resolveMediaUrl(reveal.photoUrl)} />
         </View>
       </Pressable>
-      <MapBoard pins={pins} lines={lines} height={260} />
+      <MapBoard pins={pins} lines={lines} height={260} onGestureActive={setMapGesture} />
       <Kicker>The photo was here</Kicker>
       <Text style={styles.title}>{reveal.truth.placeName || 'Dropped pin'}</Text>
       <Text style={styles.when}>
@@ -97,7 +99,11 @@ export function RevealScreen() {
             <Text style={styles.cardName}>{guess.name}</Text>
             <Text style={styles.cardScore}>{formatPoints(guess.total)}</Text>
           </View>
-          {guess.submitted ? <Breakdown guess={guess} ownerOn={state.settings.guessOwner} /> : <Text style={styles.hint}>No guess</Text>}
+          {guess.submitted ? (
+            <Breakdown guess={guess} ownerOn={state.settings.guessOwner} truthOwner={reveal.truth.ownerName} />
+          ) : (
+            <Text style={styles.hint}>No guess</Text>
+          )}
         </View>
       ))}
       <Text style={styles.section}>Table</Text>
@@ -122,7 +128,13 @@ export function RevealScreen() {
   );
 }
 
-function Breakdown({ guess, ownerOn }: { guess: GuessView; ownerOn: boolean }) {
+function ownerGuessLine(guess: GuessView, truthOwner: string): string {
+  if (!guess.ownerGuessName) return 'No name guessed';
+  if (guess.ownerPoints > 0) return `Guessed ${guess.ownerGuessName} · correct, +1,000`;
+  return `Guessed ${guess.ownerGuessName} · it was ${truthOwner}`;
+}
+
+function Breakdown({ guess, ownerOn, truthOwner }: { guess: GuessView; ownerOn: boolean; truthOwner: string }) {
   return (
     <View style={styles.breakGrid}>
       <View style={styles.break}>
@@ -146,7 +158,7 @@ function Breakdown({ guess, ownerOn }: { guess: GuessView; ownerOn: boolean }) {
           <Text style={styles.breakLabel}>Who</Text>
           <Text style={styles.breakValue}>{formatPoints(guess.ownerPoints)}</Text>
           <Meter value={guess.ownerPoints} max={1000} />
-          <Text style={styles.hint}>{guess.ownerGuessName ? `Guessed ${guess.ownerGuessName}` : 'No guess'}</Text>
+          <Text style={styles.hint}>{ownerGuessLine(guess, truthOwner)}</Text>
         </View>
       )}
     </View>

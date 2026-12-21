@@ -111,7 +111,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     })();
     const sub = Linking.addEventListener('url', ({ url }) => {
       const code = roomCodeFromLink(url);
-      if (code) setInitialCode(code);
+      if (!code) return;
+      setInitialCode(code);
+      const current = sessionRef.current;
+      if (current && current.code !== code) leave();
     });
     return () => {
       cancel = true;

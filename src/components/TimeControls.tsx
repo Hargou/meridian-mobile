@@ -1,30 +1,89 @@
+import Slider from '@react-native-community/slider';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { daysInMonth, withWhen } from '../lib/dates';
 import { PERIODS, formatClock, monthName, periodForHour } from '../lib/format';
-import { YEAR_MAX, YEAR_MIN, type WhenParts } from '../types';
+import { clampYear, guessYearBounds, photoYearBounds, singleYear } from '../lib/years';
+import type { WhenParts } from '../types';
 import { colors, fonts, hit } from '../theme';
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
-export function TimeControls({ value, onChange }: { value: WhenParts; onChange: (next: WhenParts) => void }) {
-  const days = daysInMonth(value.year, value.month);
+export function TimeControls({
+  value,
+  onChange,
+  minYear,
+  maxYear,
+  mode = 'photo',
+  onGestureActive,
+}: {
+  value: WhenParts;
+  onChange: (next: WhenParts) => void;
+  minYear?: number;
+  maxYear?: number;
+  /** Play uses the room span. Photo tagging keeps the years the server will store. */
+  mode?: 'guess' | 'photo';
+  onGestureActive?: (active: boolean) => void;
+}) {
+  const bounds =
+    mode === 'guess' ? guessYearBounds(minYear, maxYear, value.year) : photoYearBounds(value.year);
+  const year = clampYear(value.year, bounds.minYear, bounds.maxYear);
+  const days = daysInMonth(year, value.month);
+  const lockedYear = singleYear(bounds);
 
   function update(partial: Partial<WhenParts>) {
-    onChange(withWhen(value, partial));
+    const next = withWhen({ ...value, year }, partial);
+    next.year = clampYear(next.year, bounds.minYear, bounds.maxYear);
+    const cap = daysInMonth(next.year, next.month);
+    if (next.day > cap) next.day = cap;
+    if (
+      next.year === value.year &&
+      next.month === value.month &&
+      next.day === value.day &&
+      next.hour === value.hour &&
+      next.minute === value.minute
+    ) {
+      return;
+    }
+    onChange(next);
   }
 
   return (
     <View style={styles.wrap}>
       <View style={styles.labelRow}>
         <Text style={styles.label}>Year</Text>
-        <Text style={styles.value}>{value.year}</Text>
+        <Text style={styles.value}>{year}</Text>
       </View>
-      <View style={styles.stepRow}>
-        <Step label="−10" onPress={() => update({ year: value.year - 10 })} />
-        <Step label="−" onPress={() => update({ year: Math.max(YEAR_MIN, value.year - 1) })} />
-        <Step label="+" onPress={() => update({ year: Math.min(YEAR_MAX, value.year + 1) })} />
-        <Step label="+10" onPress={() => update({ year: value.year + 10 })} />
-      </View>
+      {lockedYear ? (
+        <Text style={styles.lockedYear}>Every photo in this room is from {year}.</Text>
+      ) : (
+        <View style={styles.yearRow}>
+          <Step compact label="−" disabled={year <= bounds.minYear} onPress={() => update({ year: year - 1 })} />
+          <Slider
+            style={styles.slider}
+            minimumValue={bounds.minYear}
+            maximumValue={bounds.maxYear}
+            step={1}
+            value={year}
+            minimumTrackTintColor={colors.accent}
+            maximumTrackTintColor={colors.line}
+            thumbTintColor={colors.ink}
+            accessibilityLabel="Year"
+            onSlidingStart={() => onGestureActive?.(true)}
+            onSlidingComplete={(next) => {
+              onGestureActive?.(false);
+              update({ year: next });
+            }}
+            onValueChange={(next) => update({ year: next })}
+          />
+          <Step compact label="+" disabled={year >= bounds.maxYear} onPress={() => update({ year: year + 1 })} />
+        </View>
+      )}
+      {!lockedYear && (
+        <View style={styles.stepRow}>
+          <Step label="−10" disabled={year <= bounds.minYear} onPress={() => update({ year: year - 10 })} />
+          <Step label="+10" disabled={year >= bounds.maxYear} onPress={() => update({ year: year + 10 })} />
+        </View>
+      )}
 
       <View style={styles.labelRow}>
         <Text style={styles.label}>Month</Text>
@@ -104,9 +163,25 @@ export function TimeControls({ value, onChange }: { value: WhenParts; onChange: 
   );
 }
 
-function Step({ label, onPress }: { label: string; onPress: () => void }) {
+function Step({
+  label,
+  onPress,
+  disabled = false,
+  compact = false,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  compact?: boolean;
+}) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={styles.step}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={[styles.step, compact && styles.stepCompact, disabled && styles.stepOff]}
+    >
       <Text style={styles.stepText}>{label}</Text>
     </Pressable>
   );
@@ -123,6 +198,9 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   value: { fontFamily: fonts.serif, fontSize: 22, color: colors.ink },
+  lockedYear: { fontFamily: fonts.sans, color: colors.inkSoft, fontSize: 15, lineHeight: 21 },
+  yearRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  slider: { flex: 1, height: 44 },
   stepRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   step: {
     minHeight: hit,
@@ -136,6 +214,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 8,
   },
+  stepCompact: { flex: 0, minWidth: 52, width: 52 },
+  stepOff: { opacity: 0.35 },
   stepText: { fontFamily: fonts.semibold, fontSize: 16, color: colors.ink },
   dayReadout: { fontFamily: fonts.medium, fontSize: 16, color: colors.inkSoft, minWidth: 72, textAlign: 'center' },
   months: { gap: 8, paddingVertical: 2 },

@@ -121,6 +121,10 @@ export interface ClientState {
   inThisGame: boolean;
   playablePhotos: number;
   plannedRounds: number;
+  /** Earliest photo year in the room. Absent on an older server. */
+  minYear?: number;
+  /** At least the current year, and at least the newest photo year. Absent on an older server. */
+  maxYear?: number;
   serverNow: number;
   round: null | {
     index: number;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { apiUrl, isRoomCode, normalizeRoomCode, resolveMediaUrl, roomCodeFromLink, roomLink, wsUrl } from '../src/config';
+import { apiUrl, inviteMessage, isRoomCode, normalizeRoomCode, resolveMediaUrl, roomCodeFromLink, roomLink, wsUrl } from '../src/config';
 import { ApiError, createApi, type HttpRequest } from '../src/lib/api';
 import { buildDraft, draftDelayMs, draftIsArmed } from '../src/lib/draft';
 import { canAdvanceReveal, clampTimer, normalizeSettings } from '../src/lib/settings';
@@ -33,11 +33,19 @@ describe('API and WebSocket client', () => {
 
   it('reads room codes from shared links', () => {
     assert.equal(roomCodeFromLink(`${ORIGIN}/?room=ab12`), 'AB12');
+    assert.equal(roomCodeFromLink(`${ORIGIN}/?room=K7MQH&from=text`), 'K7MQH');
     assert.equal(roomCodeFromLink('meridian://room/k7mqh'), 'K7MQH');
+    assert.equal(roomCodeFromLink('meridian:///room/K7MQ'), 'K7MQ');
+    assert.equal(roomCodeFromLink('exp://192.168.1.8:8081/--/room/k7mqh'), 'K7MQH');
     assert.equal(normalizeRoomCode('  k7mq '), 'K7MQ');
+    assert.equal(normalizeRoomCode(`${ORIGIN}/?room=k7mqh`), 'K7MQH');
     assert.equal(isRoomCode('K7MQ'), true);
     assert.equal(isRoomCode('NO'), false);
     assert.equal(roomCodeFromLink('https://example.com/about'), '');
+    assert.equal(
+      inviteMessage('k7mqh', ORIGIN),
+      `Join my Meridian room K7MQH\n${ORIGIN}/?room=K7MQH`,
+    );
   });
 
   it('creates, joins, searches, and uploads against the room routes', async () => {

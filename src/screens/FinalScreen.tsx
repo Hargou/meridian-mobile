@@ -30,6 +30,9 @@ export function FinalScreen() {
       />
       <Kicker>That’s a wrap</Kicker>
       <Text style={styles.title}>{top[0] ? `${top[0].name} takes the table.` : 'No scores this game.'}</Text>
+      {state.settings.guessOwner ? (
+        <Text style={styles.ownerNote}>Guessing who took the photo was on. A correct name added 1,000.</Text>
+      ) : null}
       {visual.length > 0 && (
         <View style={styles.podium}>
           {visual.map((row) => (
@@ -108,6 +111,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 18, gap: 12 },
   home: { fontFamily: fonts.semibold, color: colors.accent, fontSize: 16, paddingVertical: 10 },
   title: { fontFamily: fonts.serif, fontSize: 38, lineHeight: 40, color: colors.ink },
+  ownerNote: { fontFamily: fonts.sans, color: colors.inkSoft, fontSize: 15, lineHeight: 21 },
   podium: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   pod: {
     flex: 1,

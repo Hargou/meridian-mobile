@@ -9,7 +9,7 @@ import { API_ORIGIN } from '../config';
 import { ApiError, createApi } from '../lib/api';
 import { jpegDataUrl } from '../lib/compress';
 import { cleanPlaceName, coordinateLabel, exifGps, exifWhen, partsFromEpoch, validLatLng } from '../lib/dates';
-import { pullRandomPhoto, requestLibraryAccess, type LibraryAccess } from '../lib/roll';
+import { pullRandomPhoto, readAssetInfo, requestLibraryAccess, type LibraryAccess } from '../lib/roll';
 import { slotCount } from '../lib/settings';
 import { useSession } from '../session/SessionProvider';
 import { NEUTRAL_WHEN, type WhenParts } from '../types';
@@ -53,6 +53,8 @@ export function PhotoRoulette({ onClose }: { onClose: () => void }) {
   const [blindRun, setBlindRun] = useState<{ kept: number; tried: number; target: number } | null>(null);
   const slots = session.state ? slotCount(session.state.settings.rounds, session.state.yourPhotos.length) : 5;
   const [blindCount, setBlindCount] = useState(Math.max(1, slots || 1));
+  const [mapGesture, setMapGesture] = useState(false);
+  const [blindStatus, setBlindStatus] = useState('');
 
   useEffect(() => {
     alive.current = true;
@@ -73,12 +75,26 @@ export function PhotoRoulette({ onClose }: { onClose: () => void }) {
   }, []);
 
   async function showRandom() {
-    setLoading('Pulling a photo from your library…');
+    setLoading('Drawing a photo from your library…');
     setCard(null);
-    const photo = await pullRandomPhoto(exclude.current, (loaded, total) => {
+    setMapGesture(false);
+    let photo;
+    try {
+      photo = await pullRandomPhoto(exclude.current, {
+        onStatus: (message) => {
+          if (alive.current) setLoading(message);
+        },
+        onProgress: (loaded, total) => {
+          if (!alive.current) return;
+          setLoading(`Looking through your library… ${loaded.toLocaleString()} of ${total.toLocaleString()}`);
+        },
+      });
+    } catch {
       if (!alive.current) return;
-      setLoading(`Looking through your library… ${loaded.toLocaleString()} of ${total.toLocaleString()}`);
-    });
+      setLoading('');
+      session.toast('That photo could not be read. Try another.');
+      return;
+    }
     if (!alive.current) return;
     if (!photo) {
       setLoading('');
@@ -125,7 +141,10 @@ export function PhotoRoulette({ onClose }: { onClose: () => void }) {
     let info: MediaLibrary.AssetInfo | null = null;
     if (asset.assetId) {
       try {
-        info = await MediaLibrary.getAssetInfoAsync(asset.assetId);
+        setLoading('Downloading from iCloud…');
+        info = await readAssetInfo(asset.assetId, (message) => {
+          if (alive.current) setLoading(message);
+        });
       } catch {
         info = null;
       }
@@ -195,7 +214,12 @@ export function PhotoRoulette({ onClose }: { onClose: () => void }) {
       while (kept < target && tried < maxTries && alive.current) {
         tried += 1;
         setBlindRun({ kept, tried, target });
-        const photo = await pullRandomPhoto(exclude.current);
+        setBlindStatus('Drawing a photo from your library…');
+        const photo = await pullRandomPhoto(exclude.current, {
+          onStatus: (message) => {
+            if (alive.current) setBlindStatus(message);
+          },
+        });
         if (!photo || !alive.current) break;
         exclude.current.add(photo.id);
         const when = partsFromEpoch(photo.creationTime);
@@ -240,7 +264,7 @@ export function PhotoRoulette({ onClose }: { onClose: () => void }) {
         <Text style={styles.headerTitle}>Photo Roulette</Text>
         <View style={styles.close} />
       </View>
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" scrollEnabled={!mapGesture}>
         <Kicker>Camera roll</Kicker>
         <ToggleRow
           title="Surprise blind draw"
@@ -275,7 +299,7 @@ export function PhotoRoulette({ onClose }: { onClose: () => void }) {
                 <Text style={styles.blindTitle}>
                   Kept {blindRun.kept} of {blindRun.target}
                 </Text>
-                <Text style={styles.meta}>Checked {blindRun.tried}. The pictures stay hidden.</Text>
+                <Text style={styles.meta}>{blindStatus || `Checked ${blindRun.tried}. The pictures stay hidden.`}</Text>
                 <ActivityIndicator color={colors.accent} />
               </View>
             ) : (
@@ -290,8 +314,25 @@ export function PhotoRoulette({ onClose }: { onClose: () => void }) {
         ) : card ? (
           <View style={styles.card}>
             <Image source={{ uri: card.previewUri }} style={styles.photo} contentFit="cover" accessibilityLabel="Random photo" />
+            <View style={styles.badges}>
+              <Text style={[styles.badge, card.when ? styles.badgeGood : styles.badgeNeed]}>
+                {card.when ? 'Date saved' : 'Needs a date'}
+              </Text>
+              <Text style={[styles.badge, card.lat != null && card.lng != null ? styles.badgeGood : styles.badgeNeed]}>
+                {card.lat != null && card.lng != null ? 'Place saved' : 'Needs Quick edit'}
+              </Text>
+            </View>
             <Text style={styles.when}>{card.when ? formatWhen(card.when.year, card.when.month, card.when.day, card.when.hour, card.when.minute) : 'No date on this photo'}</Text>
             <Text style={styles.place}>{card.placeName || (card.lat == null ? 'No place saved on this photo' : 'Pin dropped')}</Text>
+            {(!card.when || card.lat == null) && (
+              <Text style={styles.meta}>
+                {!card.when && card.lat == null
+                  ? 'This photo has no date or place. Set both before you accept it.'
+                  : !card.when
+                    ? 'No date was saved. Set one before you accept it.'
+                    : 'No place was saved. Quick edit is open so you can drop a pin.'}
+              </Text>
+            )}
             <View style={styles.editRow}>
               <Pressable accessibilityRole="button" onPress={() => setEditingDate((open) => !open)} style={styles.textBtn}>
                 <Text style={styles.textBtnLabel}>{editingDate ? 'Hide date' : 'Edit date'}</Text>
@@ -311,6 +352,7 @@ export function PhotoRoulette({ onClose }: { onClose: () => void }) {
                 lat={card.lat}
                 lng={card.lng}
                 placeName={card.placeName}
+                onMapGesture={setMapGesture}
                 onChange={(lat, lng, placeName) => setCard({ ...card, lat, lng, placeName })}
               />
             )}
@@ -368,6 +410,17 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
   },
   photo: { width: '100%', height: 320, borderRadius: 16, backgroundColor: colors.paper2 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  badge: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  badgeGood: { color: colors.good, backgroundColor: colors.goodBg },
+  badgeNeed: { color: colors.accentDark, backgroundColor: '#f6ddd8' },
   when: { fontFamily: fonts.serif, fontSize: 26, lineHeight: 28, color: colors.ink },
   place: { fontFamily: fonts.medium, fontSize: 16, color: colors.inkSoft },
   editRow: { flexDirection: 'row', gap: 16 },

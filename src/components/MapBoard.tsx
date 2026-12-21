@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { regionForPoints, type MapPoint, type MapRegion } from '../lib/dates';
@@ -29,6 +29,7 @@ export function MapBoard({
   height = 240,
   focus,
   countdown,
+  onGestureActive,
 }: {
   pins: MapPin[];
   lines?: MapLine[];
@@ -38,6 +39,8 @@ export function MapBoard({
   focus?: MapPoint | null;
   /** Countdown pill in the fullscreen bar. Play passes the round timer. */
   countdown?: ReactNode;
+  /** Parent scroll views turn off while the finger is on the map. */
+  onGestureActive?: (active: boolean) => void;
 }) {
   const insets = useSafeAreaInsets();
   const inlineRef = useRef<MapView>(null);
@@ -72,7 +75,15 @@ export function MapBoard({
           </Pressable>
         </View>
         <View style={[styles.frame, { height }]}>
-          <MapCanvas mapRef={inlineRef} region={region} pins={pins} lines={lines} onPick={onPick} onDrag={onDrag} />
+          <MapCanvas
+            mapRef={inlineRef}
+            region={region}
+            pins={pins}
+            lines={lines}
+            onPick={onPick}
+            onDrag={onDrag}
+            onGestureActive={onGestureActive}
+          />
           <Text style={styles.attrib}>Maps</Text>
         </View>
       </View>
@@ -91,7 +102,14 @@ export function MapBoard({
             </Pressable>
           </View>
           <View style={styles.fullMap}>
-            <MapCanvas mapRef={fullRef} region={focusRegion(focus) ?? region} pins={pins} lines={lines} onPick={onPick} onDrag={onDrag} />
+            <MapCanvas
+              mapRef={fullRef}
+              region={focusRegion(focus) ?? region}
+              pins={pins}
+              lines={lines}
+              onPick={onPick}
+              onDrag={onDrag}
+            />
           </View>
           <Text style={styles.fullHint}>{onPick ? 'The pin stays when you tap Done.' : 'Every guess is tied to the true location.'}</Text>
         </View>
@@ -110,6 +128,8 @@ function focusRegion(focus: MapPoint | null | undefined): MapRegion | null {
   };
 }
 
+const DRAG_SLOP = 10;
+
 function MapCanvas({
   mapRef,
   region,
@@ -117,6 +137,7 @@ function MapCanvas({
   lines,
   onPick,
   onDrag,
+  onGestureActive,
 }: {
   mapRef: RefObject<MapView | null>;
   region: MapRegion;
@@ -124,14 +145,46 @@ function MapCanvas({
   lines: MapLine[];
   onPick?: (latitude: number, longitude: number) => void;
   onDrag?: (id: string, latitude: number, longitude: number) => void;
+  onGestureActive?: (active: boolean) => void;
 }) {
+  const touch = useRef({ x: 0, y: 0, dragged: false });
+
+  function holdScroll(active: boolean) {
+    onGestureActive?.(active);
+  }
+
+  function onTouchStart(event: GestureResponderEvent) {
+    touch.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY, dragged: false };
+    holdScroll(true);
+  }
+
+  function onTouchMove(event: GestureResponderEvent) {
+    const dx = event.nativeEvent.pageX - touch.current.x;
+    const dy = event.nativeEvent.pageY - touch.current.y;
+    if (Math.hypot(dx, dy) > DRAG_SLOP) touch.current.dragged = true;
+  }
+
+  function releaseScroll() {
+    // Let the tap handler run before the parent scroll view takes gestures back.
+    setTimeout(() => holdScroll(false), 40);
+  }
+
   return (
     <MapView
       ref={mapRef}
       style={StyleSheet.absoluteFill}
       initialRegion={region}
+      scrollEnabled
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={releaseScroll}
+      onTouchCancel={releaseScroll}
+      onPanDrag={() => {
+        touch.current.dragged = true;
+        holdScroll(true);
+      }}
       onPress={(event) => {
-        if (!onPick) return;
+        if (!onPick || touch.current.dragged) return;
         const { latitude, longitude } = event.nativeEvent.coordinate;
         onPick(latitude, longitude);
       }}
@@ -150,9 +203,14 @@ function MapCanvas({
           pinColor={pin.color}
           title={pin.title}
           draggable={pin.draggable}
+          onDragStart={() => {
+            touch.current.dragged = true;
+            holdScroll(true);
+          }}
           onDragEnd={(event) => {
             const { latitude, longitude } = event.nativeEvent.coordinate;
             onDrag?.(pin.id, latitude, longitude);
+            releaseScroll();
           }}
         />
       ))}

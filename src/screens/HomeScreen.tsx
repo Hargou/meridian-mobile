@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScoringSheet } from '../components/ScoringSheet';
@@ -31,10 +31,32 @@ export function HomeScreen() {
   const [pending, setPending] = useState<'create' | 'join' | 'demo' | null>(null);
   const [scoring, setScoring] = useState(false);
   const busy = pending !== null || session.status === 'connecting' || session.status === 'reconnecting';
+  const autoJoin = useRef('');
+
+  useEffect(() => {
+    if (!session.initialCode) return;
+    setCode(session.initialCode);
+    setJoining(true);
+  }, [session.initialCode]);
+
+  useEffect(() => {
+    if (session.savedName) setName((current) => current || session.savedName);
+  }, [session.savedName]);
+
+  useEffect(() => {
+    const code = session.initialCode;
+    const cleaned = cleanPlayerName(session.savedName);
+    if (!code || !cleaned || session.state || session.status !== 'home') return;
+    if (autoJoin.current === code) return;
+    autoJoin.current = code;
+    void run('join', () => session.joinRoom(code, cleaned));
+    // A saved name plus a shared link is enough to sit down. A new player still types a name.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.initialCode, session.savedName, session.state, session.status]);
 
   async function run(kind: 'create' | 'join' | 'demo', action: () => Promise<void>) {
     setError('');
-    const cleaned = cleanPlayerName(name);
+    const cleaned = cleanPlayerName(name || session.savedName);
     if (kind !== 'demo' && !cleaned) {
       setError('Add your name.');
       return;
@@ -85,10 +107,10 @@ export function HomeScreen() {
             label="Room code"
             value={code}
             onChangeText={(value) => setCode(normalizeRoomCode(value))}
-            placeholder="K7MQH"
+            placeholder="K7MQH or a room link"
             testID="room-code-input"
             autoCapitalize="characters"
-            maxLength={6}
+            maxLength={180}
           />
         ) : (
           <View style={styles.settings}>
@@ -96,7 +118,7 @@ export function HomeScreen() {
             <TimerField seconds={timerSec} onChange={setTimerSec} />
             <ToggleRow
               title="Guess the owner"
-              detail="Photo roulette bonus, +1,000. Best with a group."
+              detail="A correct name is +1,000. With two players, you name the other person."
               value={guessOwner}
               onChange={setGuessOwner}
             />

@@ -7,7 +7,7 @@ import { PhotoRoulette } from '../components/PhotoRoulette';
 import { ScoringSheet } from '../components/ScoringSheet';
 import { TimerField } from '../components/TimerField';
 import { Avatar, Button, Kicker, Lede, Mast, Segment, ToggleRow } from '../components/ui';
-import { resolveMediaUrl, roomLink } from '../config';
+import { inviteMessage, resolveMediaUrl, roomLink } from '../config';
 import { slotCount, timerLabel } from '../lib/settings';
 import { useSession } from '../session/SessionProvider';
 import type { RoundSetting, Settings } from '../types';
@@ -40,7 +40,11 @@ export function LobbyScreen() {
 
   async function share() {
     try {
-      await Share.share({ message: `Join my Meridian room ${state!.code}\n${link}`, url: link, title: 'Join my Meridian room' });
+      await Share.share({
+        message: inviteMessage(state!.code),
+        url: link,
+        title: 'Join my Meridian room',
+      });
     } catch {
       session.toast('Couldn’t share the room.');
     }
@@ -71,7 +75,7 @@ export function LobbyScreen() {
               void Clipboard.setStringAsync(state.code).then(() => session.toast('Code copied'));
             }}
           />
-          <Button kind="line" label="Share link" style={styles.shareBtn} onPress={() => void share()} />
+          <Button kind="line" label="Share" style={styles.shareBtn} onPress={() => void share()} />
         </View>
         <Text selectable style={styles.link}>
           {link}
@@ -111,7 +115,7 @@ export function LobbyScreen() {
             <TimerField seconds={state.settings.timerSec} onChange={(timerSec) => patch({ timerSec })} />
             <ToggleRow
               title="Guess the owner"
-              detail="Photo roulette bonus, +1,000. Best with a group."
+              detail="A correct name is +1,000. With two players, you name the other person."
               value={state.settings.guessOwner}
               onChange={(guessOwner) => patch({ guessOwner })}
             />

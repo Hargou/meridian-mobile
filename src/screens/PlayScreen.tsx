@@ -10,7 +10,8 @@ import { resolveMediaUrl } from '../config';
 import { buildDraft, draftDelayMs, whenFromDraft } from '../lib/draft';
 import { formatCountdown, formatWhen } from '../lib/format';
 import { useSession } from '../session/SessionProvider';
-import { NEUTRAL_WHEN, type ClientState, type DraftInput, type WhenParts } from '../types';
+import { clampYear, guessYearBounds } from '../lib/years';
+import { type ClientState, type DraftInput, type WhenParts } from '../types';
 import { colors, fonts } from '../theme';
 
 type Tab = 'place' | 'when' | 'who';
@@ -46,8 +47,13 @@ function GuessPanel({
   const round = state.round!;
   const insets = useSafeAreaInsets();
   const source = round.yourGuess ?? round.yourDraft;
+  const yearBounds = guessYearBounds(state.minYear, state.maxYear, whenFromDraft(source).year);
   const [tab, setTab] = useState<Tab>('place');
-  const [when, setWhen] = useState<WhenParts>(whenFromDraft(source));
+  const [when, setWhen] = useState<WhenParts>(() => {
+    const initial = whenFromDraft(source);
+    return { ...initial, year: clampYear(initial.year, yearBounds.minYear, yearBounds.maxYear) };
+  });
+  const [mapGesture, setMapGesture] = useState(false);
   const [lat, setLat] = useState<number | null>(source?.lat ?? null);
   const [lng, setLng] = useState<number | null>(source?.lng ?? null);
   const [placeName, setPlaceName] = useState('');
@@ -59,6 +65,10 @@ function GuessPanel({
   const showWho = Boolean(state.settings.guessOwner && round.ownerOptions.length > 0);
   const locked = Boolean(round.yourGuess);
   const live = useRef({ send, payload: null as DraftInput | null, armed: false, locked });
+
+  useEffect(() => {
+    setMapGesture(false);
+  }, [tab]);
 
   const payload = buildDraft({
     whereTouched,
@@ -142,7 +152,12 @@ function GuessPanel({
                 <TabButton label="When" selected={tab === 'when'} onPress={() => setTab('when')} />
                 {showWho && <TabButton label="Who" selected={tab === 'who'} onPress={() => setTab('who')} />}
               </View>
-              <ScrollView style={styles.dockBody} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.whenScroll}>
+              <ScrollView
+                style={styles.dockBody}
+                scrollEnabled={!mapGesture}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={styles.whenScroll}
+              >
                 {tab === 'place' && (
                   <PlaceEditor
                     lat={lat}
@@ -151,6 +166,7 @@ function GuessPanel({
                     color={state.you.color}
                     mapHeight={210}
                     countdown={<Countdown endsAt={round.endsAt} offset={serverOffset} />}
+                    onMapGesture={setMapGesture}
                     onChange={(nextLat, nextLng, name) => {
                       setLat(nextLat);
                       setLng(nextLng);
@@ -161,7 +177,11 @@ function GuessPanel({
                 )}
                 {tab === 'when' && (
                   <TimeControls
+                    mode="guess"
+                    minYear={state.minYear}
+                    maxYear={state.maxYear}
                     value={when}
+                    onGestureActive={setMapGesture}
                     onChange={(next) => {
                       setWhen(next);
                       setWhenTouched(true);
@@ -169,25 +189,11 @@ function GuessPanel({
                   />
                 )}
                 {tab === 'who' && showWho && (
-                  <View style={styles.who}>
-                    {round.ownerOptions
-                      .filter((option) => option.id !== state.you.id)
-                      .map((option) => {
-                        const selected = ownerId === option.id;
-                        return (
-                          <Pressable
-                            key={option.id}
-                            accessibilityRole="button"
-                            accessibilityState={{ selected }}
-                            onPress={() => setOwnerId(option.id)}
-                            style={[styles.pill, selected && styles.pillOn]}
-                          >
-                            <Avatar name={option.name} color={option.color} size={28} />
-                            <Text style={[styles.pillText, selected && styles.pillTextOn]}>{option.name}</Text>
-                          </Pressable>
-                        );
-                      })}
-                  </View>
+                  <WhoGuess
+                    options={round.ownerOptions.filter((option) => option.id !== state.you.id)}
+                    ownerId={ownerId}
+                    onPick={setOwnerId}
+                  />
                 )}
               </ScrollView>
               <Button
@@ -247,6 +253,43 @@ function GuessPanel({
           )}
         </View>
       )}
+    </View>
+  );
+}
+
+function WhoGuess({
+  options,
+  ownerId,
+  onPick,
+}: {
+  options: { id: string; name: string; color: string }[];
+  ownerId: string | null;
+  onPick: (id: string) => void;
+}) {
+  const partner = options.length === 1 ? options[0] : null;
+  return (
+    <View style={styles.who}>
+      <Text style={styles.whoLead}>
+        {partner ? `Did ${partner.name} take this photo?` : 'Who took this photo?'}
+      </Text>
+      <Text style={styles.whoHint}>A correct name is worth 1,000. You cannot pick yourself.</Text>
+      {options.map((option) => {
+        const selected = ownerId === option.id;
+        return (
+          <Pressable
+            key={option.id}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            onPress={() => onPick(option.id)}
+            style={[styles.pill, selected && styles.pillOn]}
+          >
+            <Avatar name={option.name} color={option.color} size={28} />
+            <Text style={[styles.pillText, selected && styles.pillTextOn]}>
+              {partner ? `${option.name} took it` : option.name}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -331,9 +374,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   lockedTitle: { fontFamily: fonts.serif, fontSize: 26, lineHeight: 28, color: colors.ink },
-  who: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  who: { gap: 8 },
+  whoLead: { fontFamily: fonts.serif, fontSize: 24, lineHeight: 26, color: colors.ink },
+  whoHint: { fontFamily: fonts.sans, color: colors.inkSoft, fontSize: 14, lineHeight: 20 },
   pill: {
     minHeight: 48,
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,

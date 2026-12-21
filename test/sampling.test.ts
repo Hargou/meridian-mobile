@@ -135,6 +135,27 @@ describe('random camera roll sampling', () => {
     assert.deepEqual(infoCalls, []);
   });
 
+  it('draws another photo when one asset cannot be read', async () => {
+    const { fetchPage } = library(3);
+    let draws = 0;
+    const drawn = await sampleRandomAsset({
+      platform: 'android',
+      fetchPage,
+      random: () => {
+        draws += 1;
+        return draws === 1 ? 0 : 0.9;
+      },
+      maxTries: 3,
+      getInfo: async (id) => {
+        if (id === '0') throw new Error('iCloud download failed');
+        return { localUri: `file://${id}.jpg`, creationTime: 1_600_000_000, location: null };
+      },
+    });
+    assert.ok(drawn);
+    assert.notEqual(drawn?.photo.id, '0');
+    assert.equal(drawn?.photo.localUri.startsWith('file://'), true);
+  });
+
   it('returns null for an empty roll', async () => {
     const drawn = await sampleRandomAsset({
       fetchPage: async () => ({ assets: [], endCursor: '', hasNextPage: false, totalCount: 0 }),

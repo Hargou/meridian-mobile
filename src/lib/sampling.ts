@@ -92,6 +92,7 @@ export async function fetchAssetAtOffset<T extends { id: string }>(
   pageSize: number,
   cache?: Map<number, string | undefined>,
   onProgress?: (loaded: number, target: number) => void,
+  yieldUi?: () => Promise<void>,
 ): Promise<{ asset: T | null; pagesFetched: number }> {
   const window = pageWindow(offset, pageSize);
   if (cache && !cache.has(0)) cache.set(0, undefined);
@@ -112,6 +113,7 @@ export async function fetchAssetAtOffset<T extends { id: string }>(
     if (cache) cache.set(page + 1, result.endCursor || undefined);
     const loaded = Math.min(result.totalCount, (page + 1) * window.pageSize);
     onProgress?.(loaded, Math.max(result.totalCount, offset + 1));
+    if (yieldUi) await yieldUi();
     if (page === window.pageIndex) {
       return { asset: result.assets[window.indexInPage] ?? null, pagesFetched };
     }
@@ -133,6 +135,8 @@ export interface SampleRequest<T extends { id: string }> {
   platform?: 'ios' | 'android';
   maxTries?: number;
   onProgress?: (loaded: number, target: number) => void;
+  /** Lets the loading label paint between iOS pages of a large library. */
+  yieldUi?: () => Promise<void>;
 }
 
 export async function sampleRandomAsset<T extends AssetSummary>(
@@ -151,6 +155,7 @@ export async function sampleRandomAsset<T extends AssetSummary>(
     request.cache.cursors.set(0, undefined);
   }
 
+  const skipped = new Set<string>();
   for (let attempt = 0; attempt < maxTries; attempt += 1) {
     const offset = randomOffset(total, random);
     let asset: T | null = null;
@@ -159,14 +164,10 @@ export async function sampleRandomAsset<T extends AssetSummary>(
       asset = page.assets[0] ?? null;
     } else if (total <= pageSize) {
       const page = await request.fetchPage({ first: total, mediaType: 'photo' });
-      const pool = page.assets.filter((item) => !request.exclude?.has(item.id));
+      const pool = page.assets.filter((item) => !request.exclude?.has(item.id) && !skipped.has(item.id));
       if (!pool.length) return null;
       asset = pool[Math.min(pool.length - 1, randomOffset(pool.length, random))] ?? null;
-      if (asset) {
-        const info = await request.getInfo(asset.id);
-        return { photo: toSampledPhoto(asset, info), offset, info };
-      }
-      return null;
+      if (!asset) return null;
     } else {
       const found = await fetchAssetAtOffset(
         (query) => request.fetchPage({ ...query, mediaType: 'photo' }),
@@ -174,12 +175,25 @@ export async function sampleRandomAsset<T extends AssetSummary>(
         pageSize,
         request.cache?.cursors,
         request.onProgress,
+        request.yieldUi,
       );
       asset = found.asset as T | null;
     }
-    if (!asset || request.exclude?.has(asset.id)) continue;
-    const info = await request.getInfo(asset.id);
-    return { photo: toSampledPhoto(asset, info), offset, info };
+    if (!asset || request.exclude?.has(asset.id) || skipped.has(asset.id)) continue;
+    let info: AssetDetails;
+    try {
+      info = await request.getInfo(asset.id);
+    } catch {
+      // An iCloud photo that will not download should not stop the draw.
+      skipped.add(asset.id);
+      continue;
+    }
+    const photo = toSampledPhoto(asset, info);
+    if (!photo.localUri) {
+      skipped.add(asset.id);
+      continue;
+    }
+    return { photo, offset, info };
   }
   return null;
 }

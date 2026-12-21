@@ -29,8 +29,10 @@ export function resolveMediaUrl(path: string, origin = API_ORIGIN): string {
 
 /** Pull a room code out of a typed value or a shared Meridian link. */
 export function normalizeRoomCode(value: string): string {
+  const fromLink = roomCodeFromLink(value);
+  if (fromLink) return fromLink;
   const raw = value.trim().toUpperCase();
-  const fromUrl = raw.match(/ROOM=([A-Z0-9]{4,6})/);
+  const fromUrl = raw.match(/ROOM(?:=|\/)([A-Z0-9]{4,6})/);
   const code = (fromUrl?.[1] ?? raw).replace(/[^A-Z0-9]/g, '');
   return code.slice(0, 6);
 }
@@ -39,13 +41,28 @@ export function isRoomCode(code: string): boolean {
   return /^[A-Z0-9]{4,6}$/.test(code);
 }
 
+/**
+ * Room codes from the website link, the app link, or an Expo Go link.
+ * `meridian://room/CODE`, `https://…/?room=CODE`, and `exp://…/--/room/CODE` all count.
+ */
 export function roomCodeFromLink(url: string | null | undefined): string {
   if (!url) return '';
-  const match = url.toUpperCase().match(/(?:ROOM=|ROOM\/)([A-Z0-9]{4,6})/);
+  let decoded = url.trim();
+  try {
+    decoded = decodeURIComponent(decoded);
+  } catch {
+    // A malformed escape is still worth scanning as plain text.
+  }
+  const match = decoded.toUpperCase().match(/(?:[?&#]ROOM=|\/ROOM\/|ROOM=)([A-Z0-9]{4,6})(?:[^A-Z0-9]|$)/);
   if (match) return match[1];
-  const trimmed = url.trim();
-  if (/^[A-Za-z0-9]{4,6}$/.test(trimmed)) return normalizeRoomCode(trimmed);
+  if (/^[A-Za-z0-9]{4,6}$/.test(decoded)) return decoded.toUpperCase();
   return '';
+}
+
+/** Text the host can drop into Messages. The partner can open the web link or type the code. */
+export function inviteMessage(code: string, origin = API_ORIGIN): string {
+  const clean = normalizeRoomCode(code);
+  return `Join my Meridian room ${clean}\n${roomLink(clean, origin)}`;
 }
 
 export function cleanPlayerName(value: string): string {

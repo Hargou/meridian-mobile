@@ -12,10 +12,18 @@ import {
 const cache: SampleCache = createSampleCache();
 let locationAsked = false;
 
+/** Larger pages mean fewer round trips when an iPhone library has tens of thousands of photos. */
+const IOS_PAGE_SIZE = 200;
+
 export interface LibraryAccess {
   granted: boolean;
   limited: boolean;
   canAskAgain: boolean;
+}
+
+export interface PullHooks {
+  onProgress?: (loaded: number, target: number) => void;
+  onStatus?: (message: string) => void;
 }
 
 /** Full photo-library prompt. iOS may still return limited access if the player chooses it. */
@@ -44,16 +52,49 @@ async function ensureMediaLocation(): Promise<void> {
   }
 }
 
+function yieldUi(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/**
+ * Read one asset. iCloud originals are probed without a download first so the
+ * card can say it is fetching, then downloaded. A failed download throws and
+ * the sampler draws another photo.
+ */
+export async function readAssetInfo(id: string, onStatus?: (message: string) => void): Promise<MediaLibrary.AssetInfo> {
+  if (Platform.OS === 'ios') {
+    try {
+      const local = await MediaLibrary.getAssetInfoAsync(id, { shouldDownloadFromNetwork: false });
+      if (local.localUri && !local.isNetworkAsset) return local;
+      onStatus?.('Downloading from iCloud…');
+    } catch {
+      onStatus?.('Downloading from iCloud…');
+    }
+  }
+  const info = await MediaLibrary.getAssetInfoAsync(id, { shouldDownloadFromNetwork: true });
+  if (!info.localUri && !info.uri) {
+    throw new Error('That photo did not download.');
+  }
+  return info;
+}
+
 export async function pullRandomPhoto(
   exclude: ReadonlySet<string>,
-  onProgress?: (loaded: number, target: number) => void,
+  hooks?: PullHooks | ((loaded: number, target: number) => void),
 ): Promise<SampledPhoto | null> {
+  const onProgress = typeof hooks === 'function' ? hooks : hooks?.onProgress;
+  const onStatus = typeof hooks === 'function' ? undefined : hooks?.onStatus;
   await ensureMediaLocation();
+  onStatus?.('Drawing a photo from your library…');
+  await yieldUi();
   const drawn = await sampleRandomAsset<AssetSummary>({
     platform: Platform.OS === 'android' ? 'android' : 'ios',
+    pageSize: Platform.OS === 'android' ? undefined : IOS_PAGE_SIZE,
     cache,
     exclude,
+    maxTries: 16,
     onProgress,
+    yieldUi,
     fetchPage: async (query) => {
       const page = await MediaLibrary.getAssetsAsync({
         first: query.first,
@@ -76,7 +117,7 @@ export async function pullRandomPhoto(
       return mapped;
     },
     getInfo: async (id) => {
-      const info = await MediaLibrary.getAssetInfoAsync(id);
+      const info = await readAssetInfo(id, onStatus);
       return {
         localUri: info.localUri,
         uri: info.uri,
