@@ -1,3 +1,4 @@
+import { parseReaction, type ReactionEvent } from './reactions';
 import type { ClientMessage, ClientState, SessionInfo } from '../types';
 
 export interface SocketLike {
@@ -64,6 +65,7 @@ export interface SocketHandlers {
   onError: (message: string) => void;
   onStatus: (status: 'connecting' | 'live' | 'reconnecting') => void;
   onUnauthorized: () => void;
+  onReaction?: (reaction: ReactionEvent) => void;
 }
 
 export class GameSocket {
@@ -103,6 +105,26 @@ export class GameSocket {
     return true;
   }
 
+  /** Coming back from the background: say hello again, or open a fresh socket. */
+  resume() {
+    const session = this.session;
+    if (!session || this.stopped) return;
+    if (this.socket && this.socket.readyState === 1) {
+      this.socket.send(JSON.stringify({ type: 'hello', code: session.code, token: session.token }));
+      return;
+    }
+    this.clearRetry();
+    const stale = this.socket;
+    this.socket = null;
+    stale?.close();
+    this.handlers.onStatus('reconnecting');
+    this.open();
+  }
+
+  get connected(): boolean {
+    return this.socket?.readyState === 1;
+  }
+
   private open() {
     const session = this.session;
     if (!session || this.stopped) return;
@@ -116,7 +138,13 @@ export class GameSocket {
     };
     socket.onmessage = (event) => {
       if (this.socket !== socket) return;
-      const message = parseServerMessage(event.data);
+      const raw = decodeMessage(event.data);
+      const reaction = parseReaction(raw);
+      if (reaction) {
+        this.handlers.onReaction?.(reaction);
+        return;
+      }
+      const message = parseServerMessage(raw ?? event.data);
       if (!message) return;
       if (message.type === 'state' && message.state) {
         this.handlers.onState(message.state);
@@ -150,6 +178,49 @@ export class GameSocket {
     if (this.retry != null) this.scheduler.clear(this.retry);
     this.retry = null;
   }
+}
+
+function decodeMessage(data: unknown): unknown {
+  if (typeof data !== 'string') return data;
+  try {
+    return JSON.parse(data) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/** Open a socket, say hello, and report whether the saved seat is still in the room. */
+export function probeSession(
+  url: string,
+  factory: SocketFactory,
+  session: SessionInfo,
+  timeoutMs = 6000,
+): Promise<'live' | 'gone' | 'unreachable'> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const socket = factory(url);
+    const finish = (result: 'live' | 'gone' | 'unreachable') => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.close();
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish('unreachable'), timeoutMs);
+    socket.onopen = () => {
+      socket.readyState = 1;
+      socket.send(JSON.stringify({ type: 'hello', code: session.code, token: session.token }));
+    };
+    socket.onmessage = (event) => {
+      const message = parseServerMessage(event.data);
+      if (message?.type === 'state' && message.state) finish('live');
+    };
+    socket.onclose = (event) => {
+      if (event.code === 4000 || event.code === 4004) finish('gone');
+      else finish('unreachable');
+    };
+    socket.onerror = () => undefined;
+  });
 }
 
 /** Adapt the platform WebSocket to the small interface the game client owns. */

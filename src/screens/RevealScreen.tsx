@@ -1,5 +1,7 @@
+import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ReactionBar } from '../components/ReactionBar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MapBoard } from '../components/MapBoard';
 import { ZoomPhoto } from '../components/ZoomPhoto';
@@ -19,10 +21,17 @@ export function RevealScreen() {
   const [now, setNow] = useState(Date.now());
   const [zoom, setZoom] = useState(false);
   const [mapGesture, setMapGesture] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(id);
+  }, [reveal?.index]);
+
+  useEffect(() => {
+    if (!reveal) return;
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setAdvancing(false);
   }, [reveal?.index]);
 
   if (!state || !reveal) return null;
@@ -83,6 +92,7 @@ export function RevealScreen() {
         </View>
       </Pressable>
       <MapBoard pins={pins} lines={lines} height={260} onGestureActive={setMapGesture} />
+      <ReactionBar />
       <Kicker>The photo was here</Kicker>
       <Text style={styles.title}>{reveal.truth.placeName || 'Dropped pin'}</Text>
       <Text style={styles.when}>
@@ -119,7 +129,13 @@ export function RevealScreen() {
         <Button
           testID="next-round"
           label={reveal.lastRound ? 'See results' : 'Next round'}
-          onPress={() => session.send({ type: 'next' })}
+          disabled={advancing}
+          onPress={() => {
+            if (advancing) return;
+            setAdvancing(true);
+            session.send({ type: 'next' });
+            setTimeout(() => setAdvancing(false), 900);
+          }}
         />
       ) : (
         <Text style={styles.waiting}>Waiting for the next round.</Text>

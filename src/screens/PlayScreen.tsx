@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PlaceEditor } from '../components/PlaceEditor';
 import { TimeControls } from '../components/TimeControls';
@@ -8,6 +8,7 @@ import { Avatar, Button } from '../components/ui';
 import { ZoomPhoto } from '../components/ZoomPhoto';
 import { resolveMediaUrl } from '../config';
 import { buildDraft, draftDelayMs, whenFromDraft } from '../lib/draft';
+import { remainingMs } from '../lib/clock';
 import { formatCountdown, formatWhen } from '../lib/format';
 import { useSession } from '../session/SessionProvider';
 import { clampYear, guessYearBounds } from '../lib/years';
@@ -84,7 +85,7 @@ function GuessPanel({
   useEffect(() => {
     if (!round.youShouldGuess || locked) return;
     if (!whereTouched && !whenTouched) return;
-    const remain = round.endsAt == null ? Number.POSITIVE_INFINITY : round.endsAt - (Date.now() + serverOffset);
+    const remain = remainingMs(round.endsAt, Date.now(), serverOffset) ?? Number.POSITIVE_INFINITY;
     const delay = draftDelayMs(remain);
     const id = setTimeout(() => {
       const current = live.current;
@@ -96,7 +97,7 @@ function GuessPanel({
 
   useEffect(() => {
     if (!round.endsAt || !round.youShouldGuess || locked) return;
-    const remain = round.endsAt - (Date.now() + serverOffset);
+    const remain = remainingMs(round.endsAt, Date.now(), serverOffset) ?? 0;
     const id = setTimeout(() => {
       const current = live.current;
       if (!current.armed || current.locked || !current.payload) return;
@@ -116,7 +117,10 @@ function GuessPanel({
     .join(' · ');
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
+    <KeyboardAvoidingView
+      style={[styles.screen, { paddingTop: insets.top }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <View style={styles.top}>
         <Pressable accessibilityRole="button" onPress={() => confirmLeave(leave)} style={styles.leave}>
           <Text style={styles.leaveText}>Leave</Text>
@@ -125,7 +129,7 @@ function GuessPanel({
           Round {round.index}
           <Text style={styles.roundTotal}> / {round.total}</Text>
         </Text>
-        <Countdown endsAt={round.endsAt} offset={serverOffset} />
+        <Countdown endsAt={round.endsAt} offset={serverOffset} haptic />
       </View>
       <View style={styles.pips}>
         {Array.from({ length: round.total }, (_, index) => (
@@ -204,7 +208,7 @@ function GuessPanel({
                   if (!canLock || !live.current.payload) return;
                   setPending(true);
                   send({ type: 'guess', guess: live.current.payload });
-                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                   setTimeout(() => setPending(false), 700);
                 }}
               />
@@ -253,7 +257,7 @@ function GuessPanel({
           )}
         </View>
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -302,15 +306,23 @@ function TabButton({ label, selected, onPress }: { label: string; selected: bool
   );
 }
 
-function Countdown({ endsAt, offset }: { endsAt: number | null; offset: number }) {
+function Countdown({ endsAt, offset, haptic = false }: { endsAt: number | null; offset: number; haptic?: boolean }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!endsAt) return;
     const id = setInterval(() => setNow(Date.now()), 200);
     return () => clearInterval(id);
   }, [endsAt]);
-  if (!endsAt) return <Text style={styles.timer}>Untimed</Text>;
-  const remain = endsAt - (now + offset);
+  const lastUrgent = useRef<number | null>(null);
+  const remain = remainingMs(endsAt, now, offset);
+  useEffect(() => {
+    if (remain == null) return;
+    const clock = formatCountdown(remain);
+    if (!haptic || !clock.urgent || lastUrgent.current === clock.seconds) return;
+    lastUrgent.current = clock.seconds;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }, [haptic, remain]);
+  if (!endsAt || remain == null) return <Text style={styles.timer}>Untimed</Text>;
   const clock = formatCountdown(remain);
   return (
     <Text style={[styles.timer, clock.urgent && styles.timerUrgent]} accessibilityLabel={`${clock.seconds} seconds remaining`}>

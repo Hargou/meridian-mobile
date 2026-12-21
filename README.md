@@ -9,9 +9,9 @@ The look matches the web game: cream `#efeae0`, charcoal `#14120e`, and vermilio
 1. Enter your name.
 2. Create a room (rounds, a timer from 5–600 seconds or off, and the optional “guess who took it” bonus), join with a code, or play the demo.
 3. In the lobby, open **Photo Roulette**. The app asks once for full photo library access, then pulls a random photo from the whole camera roll — including the date and the GPS the camera saved. A large library shows how far the draw has walked. An iCloud photo shows **Downloading from iCloud…**, and a photo that will not download is skipped.
-4. The card says **Date saved** and **Place saved**, or **Needs a date** and **Needs Quick edit**. **Accept** uploads it. **Skip** draws another. If a photo has no place, **Quick edit** searches `/api/geocode` or drops a pin on the map. **Surprise blind draw** uploads geotagged photos without showing them.
-5. If you only grant limited photo access, use **Choose a photo**.
-6. The host starts the game. Each round: pinch or tap **Zoom** on the photo, drop a pin, set the date and time, and **Lock in**. The year slider stays inside the room’s `minYear` and `maxYear`. If every photo is from the same year, the year stays fixed. **Expand** on the Play map, the reveal map, and manual place tagging opens the same map fullscreen, with **Done** to close. The pin stays put, and the Play countdown stays on screen. A tap drops the pin. A drag pans the map. The reveal shows the true pin, every guess, and the lines between them.
+4. While you look at a card, the next photo is already loading, so **Skip** and **Accept** stay quick. The card says **Date saved** and **Place saved**, or **Needs a date** and **Needs Quick edit**. **Accept** uploads it. **Skip** draws another. A photo already added in this room is not dealt again. If a photo has no place, **Quick edit** searches `/api/geocode` or drops a pin on the map. **Add 3 surprise photos** draws three geotagged photos blind and shows **Uploading 2 of 3…** as they land. **Surprise blind draw** can upload a chosen number the same way.
+5. If iOS grants limited photo access, a banner offers **Allow more photos** and **Choose a photo**. The extra-photos picker is used when the phone provides it.
+6. The host starts the game. Each round: pinch or tap **Zoom** on the photo, drop a pin, set the date and time, and **Lock in**. The year slider stays inside the room’s `minYear` and `maxYear`. If every photo is from the same year, the year stays fixed. **Expand** on the Play map, the reveal map, and manual place tagging opens the same map fullscreen, with **Done** to close. The pin stays put, and the Play countdown stays on screen. The countdown follows the server clock, so it stays honest after the phone was locked. A tap drops the pin. A drag pans the map. The reveal shows the true pin, every guess, and the lines between them. Reaction pills (`🔥`, `😂`, `🤯`, `❤️`, `👏`) sit on the reveal and the final screen. The final screen also lists each round’s photo, place, date, who took it, and the closest pin, plus awards such as Sharpest Eye, Closest Pin, and Time Traveler. **Play again** starts the next game.
 
 ## Two phones, or a phone and the website
 
@@ -37,6 +37,8 @@ npx expo start --tunnel
 5. Player B can join in either of these ways:
    - In Expo Go, type the code, or open `meridian://room/CODE`. The Join screen fills in the code. If Meridian already knows the name, it joins as soon as the link opens. A new player types a name and taps **Join room**.
    - In Safari, open the web link. The website and Expo Go share the same room, photos, and guesses. One person can play in Expo Go while the other plays in the browser.
+
+If Expo Go reloads, or you leave the room to paste the code, Home shows **Rejoin room CODE**. Meridian checks that the seat is still open, then sits you back down. An expired room clears that card. Locking the phone, switching to iMessage, or a short Wi-Fi drop reconnects on its own and shows **Reconnecting…** until the room is in sync.
 
 6. Each player adds photos with Photo Roulette, then the host taps **Start**. Allow full photo access when iOS asks, otherwise the draw cannot see the whole camera roll.
 
@@ -79,10 +81,12 @@ Android maps in a standalone build need a Google Maps SDK key. Expo Go already h
 ```bash
 npx tsc --noEmit
 npm test
-npx expo export --platform ios --output-dir /tmp/meridian-expo-check
+npm run smoke
+npx expo export --platform ios --output-dir /tmp/meridian-expo-ios
+npx expo export --platform android --output-dir /tmp/meridian-expo-android
 ```
 
-The tests cover random camera-roll sampling (page and offset, then `getAssetInfoAsync`), the REST and WebSocket client, date and location helpers, the room year span, and room links.
+The tests cover random camera-roll sampling (page and offset, then `getAssetInfoAsync`), iCloud photos that fail to download, the prefetch queue, the duplicate-photo guard, surprise-batch uploads, reconnect backoff, returning from the background, server clock offset, saved-seat rejoin, the room year span, room links, and the final memories and awards. `npm run smoke` creates a room on the live server, says hello over the WebSocket, and disconnects.
 
 ## How it stays compatible
 
@@ -94,8 +98,8 @@ Rooms, photos, guesses, and reveals use the same HTTP routes and WebSocket messa
 | City search and reverse geocode | `GET /api/geocode`, `GET /api/reverse` |
 | Upload a photo | `POST /api/rooms/:code/photos` with a JPEG data URL and `{ year, month, day, hour, minute, lat, lng, placeName }` |
 | Live game | `wss://…/ws`, then `{ type: "hello", code, token }` |
-| Play | `settings`, `start`, `draft`, `guess`, `unlock`, `reveal`, `next`, `again`, `activity` |
+| Play | `settings`, `start`, `draft`, `guess`, `unlock`, `reveal`, `next`, `again`, `activity`, `react` |
 
-The server replies with `{ type: "state", state }` or `{ type: "error", message }`. Room state includes `minYear` and `maxYear`, computed from the photos in the room. Photo URLs in that state are resolved against the same origin. A guess that was never touched is sent as `null`, so an untouched clock is not scored.
+The server replies with `{ type: "state", state }` or `{ type: "error", message }`. Room state includes `serverNow`, `minYear`, and `maxYear`. Photo URLs in that state are resolved against the same origin. A guess that was never touched is sent as `null`, so an untouched clock is not scored. A reaction is sent as `{ type: "react", emoji }`. If the live server does not echo reactions, the tap still shows on the phone that sent it.
 
 Photo Roulette calls `MediaLibrary.requestPermissionsAsync()`, then `getAssetsAsync` with a random page. Android can jump straight to that index. iOS walks pages of 200 and caches cursors, because its cursor is an asset id, and yields between pages so a 10,000-photo library does not freeze the screen. The chosen id is loaded with `getAssetInfoAsync(id, { shouldDownloadFromNetwork: true })` for `location`, `creationTime`, and `localUri`. Accept resizes to a 1920-pixel JPEG with `expo-image-manipulator` before upload. The server re-encodes the file and strips EXIF, so other players never see the answer.

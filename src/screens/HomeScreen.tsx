@@ -28,10 +28,11 @@ export function HomeScreen() {
   const [timerSec, setTimerSec] = useState(60);
   const [guessOwner, setGuessOwner] = useState(false);
   const [error, setError] = useState('');
-  const [pending, setPending] = useState<'create' | 'join' | 'demo' | null>(null);
+  const [pending, setPending] = useState<'create' | 'join' | 'demo' | 'rejoin' | null>(null);
   const [scoring, setScoring] = useState(false);
   const busy = pending !== null || session.status === 'connecting' || session.status === 'reconnecting';
   const autoJoin = useRef('');
+  const savedRoom = session.savedSession;
 
   useEffect(() => {
     if (!session.initialCode) return;
@@ -47,12 +48,13 @@ export function HomeScreen() {
     const code = session.initialCode;
     const cleaned = cleanPlayerName(session.savedName);
     if (!code || !cleaned || session.state || session.status !== 'home') return;
+    if (session.savedSession?.code === code) return;
     if (autoJoin.current === code) return;
     autoJoin.current = code;
     void run('join', () => session.joinRoom(code, cleaned));
     // A saved name plus a shared link is enough to sit down. A new player still types a name.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session.initialCode, session.savedName, session.state, session.status]);
+  }, [session.initialCode, session.savedName, session.savedSession, session.state, session.status]);
 
   async function run(kind: 'create' | 'join' | 'demo', action: () => Promise<void>) {
     setError('');
@@ -94,6 +96,27 @@ export function HomeScreen() {
           <Step n="02" text="Everyone else drops a pin, a year, and a time of day." />
           <Step n="03" text="Closest place and closest time take the round." />
         </View>
+        {savedRoom && session.rejoinReady ? (
+          <View style={styles.rejoin}>
+            <Text style={styles.rejoinKicker}>Still at the table</Text>
+            <Text style={styles.rejoinTitle}>Rejoin room {savedRoom.code}</Text>
+            <Text style={styles.fine}>Your seat is saved. The room is checked before you sit back down.</Text>
+            <Button
+              label={pending === 'rejoin' || session.status === 'connecting' ? 'Rejoining…' : `Rejoin room ${savedRoom.code}`}
+              disabled={busy}
+              onPress={() => {
+                if (pending) return;
+                setPending('rejoin');
+                setError('');
+                void session
+                  .rejoin()
+                  .catch(() => setError('Could not rejoin that room.'))
+                  .finally(() => setPending(null));
+              }}
+            />
+            <Button kind="quiet" label="Forget this room" onPress={() => session.forgetRoom()} />
+          </View>
+        ) : null}
         <Field
           label="Your name"
           value={name}
@@ -198,6 +221,22 @@ const styles = StyleSheet.create({
   step: { flexDirection: 'row', gap: 10 },
   stepN: { fontFamily: fonts.semibold, color: colors.accent, width: 28, fontSize: 14 },
   stepText: { flex: 1, fontFamily: fonts.sans, color: colors.inkSoft, fontSize: 16, lineHeight: 22 },
+  rejoin: {
+    backgroundColor: colors.card,
+    borderRadius: 18,
+    padding: 14,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  rejoinKicker: {
+    fontFamily: fonts.semibold,
+    color: colors.accent,
+    fontSize: 12,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
+  },
+  rejoinTitle: { fontFamily: fonts.serif, fontSize: 28, color: colors.ink },
   settings: { gap: 14 },
   fine: { fontFamily: fonts.sans, color: colors.muted, fontSize: 14, lineHeight: 20 },
   link: { fontFamily: fonts.semibold, color: colors.accent },

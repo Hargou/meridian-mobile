@@ -6,7 +6,7 @@ import { Outfit_400Regular, Outfit_500Medium, Outfit_600SemiBold } from '@expo-g
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FinalScreen } from './src/screens/FinalScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LobbyScreen } from './src/screens/LobbyScreen';
@@ -39,14 +39,16 @@ export default function App() {
 
 function Root() {
   const session = useSession();
+  const insets = useSafeAreaInsets();
   const phase = session.state?.phase;
   const dark = phase === 'round';
+  const syncing = Boolean(session.state) && (session.status === 'reconnecting' || session.status === 'connecting');
 
   return (
     <View style={[styles.fill, dark && styles.dark]}>
       <StatusBar style={dark ? 'light' : 'dark'} />
-      {session.status === 'reconnecting' && (
-        <View style={styles.banner}>
+      {syncing && (
+        <View style={[styles.banner, { top: insets.top + 6 }]}>
           <ActivityIndicator color={colors.card} />
           <Text style={styles.bannerText}>Reconnecting…</Text>
         </View>
@@ -56,7 +58,7 @@ function Root() {
       {phase === 'round' && <PlayScreen />}
       {phase === 'reveal' && <RevealScreen />}
       {phase === 'final' && <FinalScreen />}
-      <View pointerEvents="box-none" style={styles.toasts}>
+      <View pointerEvents="box-none" style={[styles.toasts, { bottom: insets.bottom + 12 }]}>
         {session.toasts.map((toast) => (
           <Pressable key={toast.id} onPress={() => session.dismissToast(toast.id)} style={styles.toast}>
             <Text style={styles.toastText}>{toast.text}</Text>

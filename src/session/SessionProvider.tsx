@@ -1,9 +1,25 @@
 import * as Linking from 'expo-linking';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
 import { API_ORIGIN, cleanPlayerName, roomCodeFromLink, wsUrl } from '../config';
 import { createApi } from '../lib/api';
-import { clearSession, loadName, loadSession, saveName, saveSession } from '../lib/storage';
-import { GameSocket, platformSocket } from '../lib/socket';
+import { clockOffset, shouldResume } from '../lib/clock';
+import { rememberAsset } from '../lib/duplicates';
+import { memoryFromReveal, rememberRound, type MemoryRound } from '../lib/recap';
+import type { ReactionEvent } from '../lib/reactions';
+import {
+  clearRoomData,
+  clearSession,
+  loadAssetIds,
+  loadMemories,
+  loadName,
+  loadSession,
+  saveAssetIds,
+  saveMemories,
+  saveName,
+  saveSession,
+} from '../lib/storage';
+import { GameSocket, platformSocket, probeSession } from '../lib/socket';
 import type { ClientMessage, ClientState, PhotoMeta, SessionInfo, Settings, YourPhoto } from '../types';
 
 export interface Toast {
@@ -16,15 +32,24 @@ export interface SessionApi {
   state: ClientState | null;
   serverOffset: number;
   savedName: string;
+  savedSession: SessionInfo | null;
+  rejoinReady: boolean;
   initialCode: string;
+  uploadedAssetIds: string[];
+  memories: MemoryRound[];
+  reactions: ReactionEvent[];
   toasts: Toast[];
   toast: (text: string) => void;
   dismissToast: (id: number) => void;
   createRoom: (name: string, settings: Settings) => Promise<void>;
   joinRoom: (code: string, name: string) => Promise<void>;
   startDemo: (name: string) => Promise<void>;
+  rejoin: () => Promise<void>;
   leave: () => void;
+  forgetRoom: () => void;
   send: (message: ClientMessage) => void;
+  react: (emoji: string) => void;
+  rememberUpload: (assetId: string) => void;
   uploadPhoto: (imageBase64: string, meta: PhotoMeta) => Promise<YourPhoto>;
   updatePhoto: (id: string, meta: PhotoMeta) => Promise<YourPhoto>;
   removePhoto: (id: string) => Promise<void>;
@@ -38,12 +63,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<ClientState | null>(null);
   const [serverOffset, setServerOffset] = useState(0);
   const [savedName, setSavedName] = useState('');
+  const [savedSession, setSavedSession] = useState<SessionInfo | null>(null);
+  const [rejoinReady, setRejoinReady] = useState(false);
   const [initialCode, setInitialCode] = useState('');
+  const [uploadedAssetIds, setUploadedAssetIds] = useState<string[]>([]);
+  const [memories, setMemories] = useState<MemoryRound[]>([]);
+  const [reactions, setReactions] = useState<ReactionEvent[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const sessionRef = useRef<SessionInfo | null>(null);
+  const savedRef = useRef<SessionInfo | null>(null);
   const socketRef = useRef<GameSocket | null>(null);
   const busyRef = useRef(false);
   const toastId = useRef(1);
+  const appState = useRef(AppState.currentState);
+  const memoriesRef = useRef<MemoryRound[]>([]);
 
   const toast = useCallback((text: string) => {
     const id = toastId.current++;
@@ -55,13 +88,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setToasts((current) => current.filter((item) => item.id !== id));
   }, []);
 
+  const forgetRoom = useCallback(() => {
+    const code = savedRef.current?.code ?? sessionRef.current?.code;
+    socketRef.current?.stop();
+    socketRef.current = null;
+    sessionRef.current = null;
+    savedRef.current = null;
+    setSavedSession(null);
+    setRejoinReady(false);
+    setState(null);
+    setStatus('home');
+    setUploadedAssetIds([]);
+    setMemories([]);
+    memoriesRef.current = [];
+    void clearSession();
+    if (code) void clearRoomData(code);
+  }, []);
+
   const leave = useCallback(() => {
     socketRef.current?.stop();
     socketRef.current = null;
     sessionRef.current = null;
     setState(null);
     setStatus('home');
-    void clearSession();
+    setRejoinReady(Boolean(savedRef.current));
   }, []);
 
   const openSocket = useCallback(
@@ -70,29 +120,53 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const socket = new GameSocket(wsUrl(API_ORIGIN), platformSocket, {
         onState: (next) => {
           setState(next);
-          setServerOffset(next.serverNow - Date.now());
+          setServerOffset(clockOffset(next.serverNow, Date.now()));
+          if (next.reveal) {
+            const merged = rememberRound(memoriesRef.current, memoryFromReveal(next.reveal));
+            memoriesRef.current = merged;
+            setMemories(merged);
+            void saveMemories(next.code, merged);
+          }
+          if (next.phase === 'lobby') {
+            memoriesRef.current = [];
+            setMemories([]);
+            void saveMemories(next.code, []);
+          }
         },
-        onError: (message) => toast(message),
+        onError: (message) => {
+          if (/react/i.test(message)) return;
+          toast(message);
+        },
+        onReaction: (reaction) => {
+          const mine = sessionRef.current;
+          if (mine && (reaction.playerId === mine.playerId || (!reaction.playerId && reaction.name === mine.name))) return;
+          setReactions((current) => [...current.slice(-4), reaction]);
+          toast(`${reaction.name} ${reaction.emoji}`);
+        },
         onStatus: (next) => setStatus(next),
         onUnauthorized: () => {
-          sessionRef.current = null;
-          setState(null);
-          setStatus('home');
-          void clearSession();
+          forgetRoom();
           toast('That room is no longer open.');
         },
       });
       socketRef.current = socket;
       socket.start(session);
     },
-    [toast],
+    [forgetRoom, toast],
   );
 
   const connect = useCallback(
     async (session: SessionInfo) => {
       sessionRef.current = session;
+      savedRef.current = session;
+      setSavedSession(session);
+      setRejoinReady(false);
       await saveSession(session);
       setSavedName(session.name);
+      const [ids, savedMemories] = await Promise.all([loadAssetIds(session.code), loadMemories(session.code)]);
+      setUploadedAssetIds(ids);
+      memoriesRef.current = savedMemories;
+      setMemories(savedMemories);
       setStatus('connecting');
       openSocket(session);
     },
@@ -107,7 +181,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setSavedName(name);
       const code = roomCodeFromLink(url);
       if (code) setInitialCode(code);
-      if (saved && (!code || saved.code === code)) void connect(saved);
+      if (!saved) return;
+      savedRef.current = saved;
+      setSavedSession(saved);
+      const verdict = await probeSession(wsUrl(API_ORIGIN), platformSocket, saved);
+      if (cancel) return;
+      if (verdict === 'gone') {
+        forgetRoom();
+        toast('That room is no longer open.');
+        return;
+      }
+      setRejoinReady(verdict === 'live' || verdict === 'unreachable');
     })();
     const sub = Linking.addEventListener('url', ({ url }) => {
       const code = roomCodeFromLink(url);
@@ -116,11 +200,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const current = sessionRef.current;
       if (current && current.code !== code) leave();
     });
+    const app = AppState.addEventListener('change', (next) => {
+      const previous = appState.current;
+      appState.current = next;
+      if (!shouldResume(String(previous ?? ''), String(next))) return;
+      if (!sessionRef.current) return;
+      socketRef.current?.resume();
+    });
     return () => {
       cancel = true;
       sub.remove();
+      app.remove();
     };
-  }, [connect]);
+  }, [forgetRoom, leave, toast]);
 
   async function enter(run: () => Promise<SessionInfo>) {
     if (busyRef.current) return;
@@ -144,16 +236,53 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       state,
       serverOffset,
       savedName,
+      savedSession,
+      rejoinReady,
       initialCode,
+      uploadedAssetIds,
+      memories,
+      reactions,
       toasts,
       toast,
       dismissToast,
       createRoom: (name, settings) => enter(() => api.createRoom(cleanPlayerName(name), settings)),
       joinRoom: (code, name) => enter(() => api.joinRoom(code, cleanPlayerName(name))),
       startDemo: (name) => enter(() => api.startDemo(cleanPlayerName(name) || 'Guest')),
+      rejoin: async () => {
+        const saved = savedSession ?? (await loadSession());
+        if (!saved) {
+          toast('No room to rejoin.');
+          return;
+        }
+        const verdict = await probeSession(wsUrl(API_ORIGIN), platformSocket, saved);
+        if (verdict === 'gone') {
+          forgetRoom();
+          toast('That room is no longer open.');
+          return;
+        }
+        await connect(saved);
+      },
       leave,
+      forgetRoom,
       send: (message) => {
-        socketRef.current?.send(message);
+        const sent = socketRef.current?.send(message) ?? false;
+        if (!sent) toast('Still reconnecting. Try that again in a moment.');
+      },
+      react: (emoji) => {
+        const session = sessionRef.current;
+        const sent = socketRef.current?.send({ type: 'react', emoji }) ?? false;
+        const reaction = { emoji: emoji as ReactionEvent['emoji'], name: session?.name || 'You', playerId: session?.playerId || '' };
+        setReactions((current) => [...current.slice(-4), reaction]);
+        toast(sent ? `You ${emoji}` : 'Still reconnecting. Try that again in a moment.');
+      },
+      rememberUpload: (assetId) => {
+        const code = sessionRef.current?.code;
+        if (!code || !assetId) return;
+        setUploadedAssetIds((current) => {
+          const next = rememberAsset(current, assetId);
+          void saveAssetIds(code, next);
+          return next;
+        });
       },
       uploadPhoto: async (imageBase64, meta) => {
         const session = sessionRef.current;
@@ -173,7 +302,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         await api.removePhoto(session.code, session.token, id);
       },
     }),
-    [status, state, serverOffset, savedName, initialCode, toasts, toast, dismissToast, leave, connect],
+    [
+      status,
+      state,
+      serverOffset,
+      savedName,
+      savedSession,
+      rejoinReady,
+      initialCode,
+      uploadedAssetIds,
+      memories,
+      reactions,
+      toasts,
+      toast,
+      dismissToast,
+      leave,
+      forgetRoom,
+      connect,
+      forgetRoom,
+    ],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

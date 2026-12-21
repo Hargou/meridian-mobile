@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { API_ORIGIN } from '../config';
@@ -31,6 +32,7 @@ export function PlaceEditor({
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<PlaceHit[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
   const [focus, setFocus] = useState<{ latitude: number; longitude: number } | null>(
     lat != null && lng != null ? { latitude: lat, longitude: lng } : null,
   );
@@ -41,6 +43,7 @@ export function PlaceEditor({
     if (q.length < 2) {
       setResults([]);
       setSearching(false);
+      setSearchError('');
       return;
     }
     const id = ++requestId.current;
@@ -51,17 +54,20 @@ export function PlaceEditor({
         .then((data) => {
           if (requestId.current !== id) return;
           setResults(data.results.slice(0, 6));
+          setSearchError(data.results.length ? '' : 'No places matched that search.');
           setSearching(false);
         })
         .catch(() => {
           if (requestId.current !== id) return;
           setSearching(false);
+          setSearchError('Place search failed. Try again, or drop a pin.');
         });
     }, 250);
     return () => clearTimeout(timer);
   }, [query]);
 
   async function choose(nextLat: number, nextLng: number, name?: string) {
+    void Haptics.selectionAsync();
     setFocus({ latitude: nextLat, longitude: nextLng });
     let place = name ? cleanPlaceName(name) : '';
     if (!place) {
@@ -85,6 +91,7 @@ export function PlaceEditor({
         style={styles.input}
       />
       {searching && <ActivityIndicator color={colors.accent} style={styles.spinner} />}
+      {searchError ? <Text style={styles.caption}>{searchError}</Text> : null}
       {results.length > 0 && (
         <View style={styles.results}>
           {results.map((hit) => (

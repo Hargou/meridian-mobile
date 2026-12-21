@@ -1,7 +1,8 @@
 import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PhotoRoulette } from '../components/PhotoRoulette';
 import { ScoringSheet } from '../components/ScoringSheet';
@@ -53,7 +54,10 @@ export function LobbyScreen() {
   if (roulette) return <PhotoRoulette onClose={() => setRoulette(false)} />;
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
+    <KeyboardAvoidingView
+      style={[styles.screen, { paddingTop: insets.top }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Mast
           right={
@@ -185,6 +189,7 @@ export function LobbyScreen() {
             onPress={() => {
               setStarting(true);
               session.send({ type: 'start' });
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
               setTimeout(() => setStarting(false), 800);
             }}
           />
@@ -193,12 +198,12 @@ export function LobbyScreen() {
         )}
       </View>
       <ScoringSheet open={scoring} onClose={() => setScoring(false)} />
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 function confirmLeave(leave: () => void) {
-  Alert.alert('Leave this room?', 'You can rejoin with the code.', [
+  Alert.alert('Leave this room?', 'Home will offer Rejoin room if this seat is still open.', [
     { text: 'Stay', style: 'cancel' },
     { text: 'Leave', style: 'destructive', onPress: leave },
   ]);

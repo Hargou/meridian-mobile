@@ -1,8 +1,13 @@
+import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ReactionBar } from '../components/ReactionBar';
 import { Avatar, Button, Kicker, Mast } from '../components/ui';
+import { resolveMediaUrl } from '../config';
 import { formatDistance, formatPoints, formatTimeGap } from '../lib/format';
+import { awardsFor } from '../lib/recap';
 import { useSession } from '../session/SessionProvider';
 import { colors, fonts } from '../theme';
 
@@ -11,7 +16,9 @@ export function FinalScreen() {
   const insets = useSafeAreaInsets();
   const state = session.state;
   const final = state?.final;
+  const [again, setAgain] = useState(false);
   if (!state || !final) return null;
+  const awards = awardsFor(final.standings, final, session.memories);
   const top = final.standings.slice(0, 3);
   const visual = top.length >= 3 ? [top[1], top[0], top[2]] : top.length === 2 ? [top[1], top[0]] : top;
   const rest = final.standings.slice(3);
@@ -82,8 +89,51 @@ export function FinalScreen() {
           )}
         </View>
       </View>
+      {awards.length > 0 && (
+        <View style={styles.awards}>
+          <Text style={styles.section}>Awards</Text>
+          {awards.map((award) => (
+            <View key={award.title} style={styles.award}>
+              <Text style={styles.awardTitle}>{award.title}</Text>
+              <Text style={styles.awardName}>{award.name}</Text>
+              <Text style={styles.highlightMeta}>{award.detail}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+      {session.memories.length > 0 && (
+        <View style={styles.awards}>
+          <Text style={styles.section}>This game</Text>
+          {session.memories.map((memory) => (
+            <View key={memory.index} style={styles.memory}>
+              <Image source={{ uri: resolveMediaUrl(memory.photoUrl) }} style={styles.thumb} contentFit="cover" />
+              <View style={styles.memoryCopy}>
+                <Text style={styles.memoryPlace}>{memory.placeName}</Text>
+                <Text style={styles.highlightMeta}>{memory.when}</Text>
+                <Text style={styles.highlightMeta}>Taken by {memory.ownerName}</Text>
+                <Text style={styles.highlightMeta}>
+                  {memory.closestName && memory.closestKm != null
+                    ? `${memory.closestName} · ${formatDistance(memory.closestKm)}`
+                    : 'No pin this round'}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
+      <ReactionBar />
       {state.canControl ? (
-        <Button testID="play-again" label="Play again" onPress={() => session.send({ type: 'again' })} />
+        <Button
+          testID="play-again"
+          label={again ? 'Starting…' : 'Play again'}
+          disabled={again}
+          onPress={() => {
+            if (again) return;
+            setAgain(true);
+            session.send({ type: 'again' });
+            setTimeout(() => setAgain(false), 900);
+          }}
+        />
       ) : (
         <Text style={styles.waiting}>Waiting for the host to play again.</Text>
       )}
@@ -137,6 +187,14 @@ const styles = StyleSheet.create({
   highlightName: { fontFamily: fonts.serif, fontSize: 26, color: colors.ink },
   highlightMeta: { fontFamily: fonts.sans, color: colors.inkSoft, fontSize: 15 },
   waiting: { fontFamily: fonts.medium, color: colors.muted, textAlign: 'center', minHeight: 48 },
+  awards: { gap: 8 },
+  award: { backgroundColor: colors.card, borderRadius: 16, padding: 12, gap: 2, borderWidth: 1, borderColor: colors.line },
+  awardTitle: { fontFamily: fonts.semibold, color: colors.accent, fontSize: 12, letterSpacing: 1, textTransform: 'uppercase' },
+  awardName: { fontFamily: fonts.serif, fontSize: 24, color: colors.ink },
+  memory: { flexDirection: 'row', gap: 12, backgroundColor: colors.card, borderRadius: 16, padding: 10, borderWidth: 1, borderColor: colors.line },
+  thumb: { width: 72, height: 72, borderRadius: 12, backgroundColor: colors.paper2 },
+  memoryCopy: { flex: 1, gap: 2 },
+  memoryPlace: { fontFamily: fonts.semibold, fontSize: 16, color: colors.ink },
   credits: { gap: 8, marginTop: 8 },
   section: { fontFamily: fonts.semibold, color: colors.muted, fontSize: 12, letterSpacing: 1.2, textTransform: 'uppercase' },
   credit: { fontFamily: fonts.semibold, color: colors.accent, fontSize: 15, lineHeight: 20 },

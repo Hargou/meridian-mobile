@@ -194,7 +194,8 @@ export type ClientMessage =
   | { type: 'reveal' }
   | { type: 'next' }
   | { type: 'again' }
-  | { type: 'activity'; activity: 'adding photos' | null };
+  | { type: 'activity'; activity: 'adding photos' | null }
+  | { type: 'react'; emoji: string };
 
 export interface WhenParts {
   year: number;
