@@ -1,15 +1,16 @@
 import { Image } from 'expo-image';
-import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLayoutScale } from '../hooks/useLayoutScale';
 import { API_ORIGIN } from '../config';
 import { ApiError, createApi } from '../lib/api';
 import { jpegDataUrl } from '../lib/compress';
 import { cleanPlaceName, coordinateLabel, exifGps, exifWhen, partsFromEpoch, validLatLng } from '../lib/dates';
 import { isDuplicateUpload } from '../lib/duplicates';
+import { confirmFeedback, tapFeedback } from '../lib/feedback';
 import { PrefetchQueue } from '../lib/prefetch';
 import { pullRandomPhoto, readAssetInfo, requestLibraryAccess, type LibraryAccess } from '../lib/roll';
 import { slotCount } from '../lib/settings';
@@ -40,6 +41,7 @@ interface RouletteCard {
 export function PhotoRoulette({ onClose }: { onClose: () => void }) {
   const session = useSession();
   const insets = useSafeAreaInsets();
+  const layout = useLayoutScale();
   const exclude = useRef(new Set<string>(session.uploadedAssetIds));
   const alive = useRef(true);
   const sendRef = useRef(session.send);
@@ -246,7 +248,7 @@ export function PhotoRoulette({ onClose }: { onClose: () => void }) {
     setAccepting(true);
     try {
       const result = await uploadCard(current);
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      confirmFeedback();
       if (!alive.current) return;
       if (result === 'duplicate') session.toast('That photo is already in this game.');
       if (current.source === 'library' && !blindRef.current) await showRandom();
@@ -263,7 +265,7 @@ export function PhotoRoulette({ onClose }: { onClose: () => void }) {
     if (busyRef.current || !card) return;
     busyRef.current = true;
     setSkipping(true);
-    void Haptics.selectionAsync();
+    tapFeedback();
     try {
       if (card.source === 'picker') await pickManual();
       else await showRandom();
@@ -432,7 +434,7 @@ export function PhotoRoulette({ onClose }: { onClose: () => void }) {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" onPress={onClose} style={styles.close}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close Photo Roulette" onPress={onClose} style={styles.close}>
           <Text style={styles.closeText}>Close</Text>
         </Pressable>
         <Text style={styles.headerTitle}>Photo Roulette</Text>
@@ -478,12 +480,13 @@ export function PhotoRoulette({ onClose }: { onClose: () => void }) {
             <Text style={styles.blindTitle}>Draw without looking</Text>
             <Text style={styles.meta}>Only photos that already have a date and a place are kept. You will not see them.</Text>
             <View style={styles.countRow}>
-              <Pressable accessibilityRole="button" onPress={() => setBlindCount((n) => Math.max(1, n - 1))} style={styles.countBtn}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Fewer surprise photos" onPress={() => setBlindCount((n) => Math.max(1, n - 1))} style={styles.countBtn}>
                 <Text style={styles.countBtnText}>−</Text>
               </Pressable>
               <Text style={styles.countValue}>{blindCount}</Text>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="More surprise photos"
                 onPress={() => setBlindCount((n) => Math.min(Math.max(slots, 1), n + 1))}
                 style={styles.countBtn}
               >
@@ -509,7 +512,7 @@ export function PhotoRoulette({ onClose }: { onClose: () => void }) {
           </View>
         ) : card ? (
           <View style={styles.card}>
-            <Image source={{ uri: card.previewUri }} style={styles.photo} contentFit="cover" accessibilityLabel="Random photo" />
+            <Image source={{ uri: card.previewUri }} style={[styles.photo, { height: layout.roulettePhoto }]} contentFit="cover" accessibilityLabel="Random photo" />
             <View style={styles.badges}>
               <Text style={[styles.badge, card.when ? styles.badgeGood : styles.badgeNeed]}>
                 {card.when ? 'Date saved' : 'Needs a date'}
@@ -530,10 +533,10 @@ export function PhotoRoulette({ onClose }: { onClose: () => void }) {
               </Text>
             )}
             <View style={styles.editRow}>
-              <Pressable accessibilityRole="button" onPress={() => setEditingDate((open) => !open)} style={styles.textBtn}>
+              <Pressable accessibilityRole="button" accessibilityLabel={editingDate ? 'Hide date' : 'Edit date'} onPress={() => setEditingDate((open) => !open)} style={styles.textBtn}>
                 <Text style={styles.textBtnLabel}>{editingDate ? 'Hide date' : 'Edit date'}</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" onPress={() => setEditingPlace((open) => !open)} style={styles.textBtn}>
+              <Pressable accessibilityRole="button" accessibilityLabel={editingPlace ? 'Hide map' : 'Quick edit place'} onPress={() => setEditingPlace((open) => !open)} style={styles.textBtn}>
                 <Text style={styles.textBtnLabel}>{editingPlace ? 'Hide map' : 'Quick edit'}</Text>
               </Pressable>
             </View>

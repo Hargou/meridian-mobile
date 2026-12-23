@@ -1,4 +1,3 @@
-import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ReactionBar } from '../components/ReactionBar';
@@ -6,8 +5,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MapBoard } from '../components/MapBoard';
 import { ZoomPhoto } from '../components/ZoomPhoto';
 import { Avatar, Button, Kicker, Meter } from '../components/ui';
+import { useLayoutScale } from '../hooks/useLayoutScale';
 import { resolveMediaUrl } from '../config';
-import { formatDistance, formatPoints, formatTimeGap, formatWhen } from '../lib/format';
+import { successFeedback } from '../lib/feedback';
+import { formatPoints, formatWhen } from '../lib/format';
+import { guessesForReveal, scoreLines } from '../lib/scoreboard';
 import { canAdvanceReveal } from '../lib/settings';
 import { useSession } from '../session/SessionProvider';
 import type { GuessView } from '../types';
@@ -16,6 +18,7 @@ import { colors, fonts } from '../theme';
 export function RevealScreen() {
   const session = useSession();
   const insets = useSafeAreaInsets();
+  const layout = useLayoutScale();
   const state = session.state;
   const reveal = state?.reveal;
   const [now, setNow] = useState(Date.now());
@@ -30,7 +33,7 @@ export function RevealScreen() {
 
   useEffect(() => {
     if (!reveal) return;
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    successFeedback();
     setAdvancing(false);
   }, [reveal?.index]);
 
@@ -66,7 +69,7 @@ export function RevealScreen() {
   if (zoom) {
     return (
       <View style={[styles.zoom, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-        <Pressable accessibilityRole="button" onPress={() => setZoom(false)} style={styles.zoomClose}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close photo" onPress={() => setZoom(false)} style={styles.zoomClose}>
           <Text style={styles.zoomCloseText}>Close</Text>
         </Pressable>
         <ZoomPhoto uri={resolveMediaUrl(reveal.photoUrl)} dark />
@@ -86,12 +89,12 @@ export function RevealScreen() {
           Round {reveal.index} / {reveal.total}
         </Text>
       </View>
-      <Pressable accessibilityRole="button" onPress={() => setZoom(true)}>
-        <View style={styles.photo}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Open photo" onPress={() => setZoom(true)}>
+        <View style={[styles.photo, { height: layout.revealPhoto }]}>
           <ZoomPhoto uri={resolveMediaUrl(reveal.photoUrl)} />
         </View>
       </Pressable>
-      <MapBoard pins={pins} lines={lines} height={260} onGestureActive={setMapGesture} />
+      <MapBoard pins={pins} lines={lines} height={layout.revealMap} onGestureActive={setMapGesture} />
       <ReactionBar />
       <Kicker>The photo was here</Kicker>
       <Text style={styles.title}>{reveal.truth.placeName || 'Dropped pin'}</Text>
@@ -102,17 +105,24 @@ export function RevealScreen() {
         <Avatar name={reveal.truth.ownerName} color={reveal.truth.ownerColor} />
         <Text style={styles.ownerText}>Taken by {reveal.truth.ownerName}</Text>
       </View>
-      {reveal.guesses.map((guess) => (
-        <View key={guess.playerId} style={[styles.card, guess.playerId === state.you.id && styles.mine]}>
+      {guessesForReveal(reveal.guesses, state.you.id).map((guess) => (
+        <View
+          key={guess.playerId}
+          style={[styles.card, guess.playerId === state.you.id && styles.mine]}
+          accessibilityLabel={`${guess.name} scored ${formatPoints(guess.total)}`}
+        >
           <View style={styles.cardHead}>
             <Avatar name={guess.name} color={guess.color} />
-            <Text style={styles.cardName}>{guess.name}</Text>
+            <Text style={styles.cardName}>
+              {guess.name}
+              {guess.playerId === state.you.id ? ' · you' : ''}
+            </Text>
             <Text style={styles.cardScore}>{formatPoints(guess.total)}</Text>
           </View>
           {guess.submitted ? (
             <Breakdown guess={guess} ownerOn={state.settings.guessOwner} truthOwner={reveal.truth.ownerName} />
           ) : (
-            <Text style={styles.hint}>No guess</Text>
+            <Text style={styles.hint}>No guess this round.</Text>
           )}
         </View>
       ))}
@@ -144,39 +154,19 @@ export function RevealScreen() {
   );
 }
 
-function ownerGuessLine(guess: GuessView, truthOwner: string): string {
-  if (!guess.ownerGuessName) return 'No name guessed';
-  if (guess.ownerPoints > 0) return `Guessed ${guess.ownerGuessName} · correct, +1,000`;
-  return `Guessed ${guess.ownerGuessName} · it was ${truthOwner}`;
-}
-
 function Breakdown({ guess, ownerOn, truthOwner }: { guess: GuessView; ownerOn: boolean; truthOwner: string }) {
   return (
     <View style={styles.breakGrid}>
-      <View style={styles.break}>
-        <Text style={styles.breakLabel}>Place</Text>
-        <Text style={styles.breakValue}>{formatPoints(guess.locationPoints)}</Text>
-        <Meter value={guess.locationPoints} max={5000} />
-        <Text style={styles.hint}>{guess.distanceKm == null ? 'No pin' : formatDistance(guess.distanceKm)}</Text>
-      </View>
-      <View style={styles.break}>
-        <Text style={styles.breakLabel}>When</Text>
-        <Text style={styles.breakValue}>{formatPoints(guess.timePoints)}</Text>
-        <Meter value={guess.timePoints} max={5000} />
-        <Text style={styles.hint}>
-          {guess.year == null
-            ? 'No time'
-            : formatTimeGap(guess.yearDiff ?? 0, guess.dayDiff ?? 0, guess.minuteDiff ?? 0)}
-        </Text>
-      </View>
-      {ownerOn && (
-        <View style={styles.break}>
-          <Text style={styles.breakLabel}>Who</Text>
-          <Text style={styles.breakValue}>{formatPoints(guess.ownerPoints)}</Text>
-          <Meter value={guess.ownerPoints} max={1000} />
-          <Text style={styles.hint}>{ownerGuessLine(guess, truthOwner)}</Text>
+      {scoreLines(guess, ownerOn, truthOwner).map((line) => (
+        <View key={line.key} style={[styles.break, line.key === 'total' && styles.breakTotal]}>
+          <View style={styles.breakHead}>
+            <Text style={styles.breakLabel}>{line.label}</Text>
+            <Text style={[styles.breakValue, line.key === 'total' && styles.breakTotalValue]}>{formatPoints(line.points)}</Text>
+          </View>
+          <Text style={styles.hint}>{line.detail}</Text>
+          {line.key !== 'total' && <Meter value={line.points} max={line.max} />}
         </View>
-      )}
+      ))}
     </View>
   );
 }
@@ -197,10 +187,13 @@ const styles = StyleSheet.create({
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   cardName: { flex: 1, fontFamily: fonts.semibold, fontSize: 18, color: colors.ink },
   cardScore: { fontFamily: fonts.serif, fontSize: 24, color: colors.ink },
-  breakGrid: { gap: 10 },
-  break: { gap: 2 },
+  breakGrid: { gap: 8 },
+  break: { gap: 2, paddingTop: 4 },
+  breakTotal: { borderTopWidth: 1, borderTopColor: colors.line, marginTop: 4, paddingTop: 8 },
+  breakHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
   breakLabel: { fontFamily: fonts.semibold, color: colors.muted, fontSize: 12, letterSpacing: 1, textTransform: 'uppercase' },
-  breakValue: { fontFamily: fonts.semibold, color: colors.ink, fontSize: 16 },
+  breakValue: { fontFamily: fonts.semibold, color: colors.ink, fontSize: 18 },
+  breakTotalValue: { fontFamily: fonts.serif, fontSize: 24 },
   hint: { fontFamily: fonts.sans, color: colors.muted, fontSize: 13 },
   section: {
     marginTop: 8,

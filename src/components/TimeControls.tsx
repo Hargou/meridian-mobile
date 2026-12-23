@@ -57,7 +57,7 @@ export function TimeControls({
         <Text style={styles.lockedYear}>Every photo in this room is from {year}.</Text>
       ) : (
         <View style={styles.yearRow}>
-          <Step compact label="−" disabled={year <= bounds.minYear} onPress={() => update({ year: year - 1 })} />
+          <Step compact label="−" accessibilityLabel="Decrease year" disabled={year <= bounds.minYear} onPress={() => update({ year: year - 1 })} />
           <Slider
             style={styles.slider}
             minimumValue={bounds.minYear}
@@ -75,13 +75,13 @@ export function TimeControls({
             }}
             onValueChange={(next) => update({ year: next })}
           />
-          <Step compact label="+" disabled={year >= bounds.maxYear} onPress={() => update({ year: year + 1 })} />
+          <Step compact label="+" accessibilityLabel="Increase year" disabled={year >= bounds.maxYear} onPress={() => update({ year: year + 1 })} />
         </View>
       )}
       {!lockedYear && (
         <View style={styles.stepRow}>
-          <Step label="−10" disabled={year <= bounds.minYear} onPress={() => update({ year: year - 10 })} />
-          <Step label="+10" disabled={year >= bounds.maxYear} onPress={() => update({ year: year + 10 })} />
+          <Step label="−10" accessibilityLabel="Decrease year by 10" disabled={year <= bounds.minYear} onPress={() => update({ year: year - 10 })} />
+          <Step label="+10" accessibilityLabel="Increase year by 10" disabled={year >= bounds.maxYear} onPress={() => update({ year: year + 10 })} />
         </View>
       )}
 
@@ -96,6 +96,7 @@ export function TimeControls({
             <Pressable
               key={month}
               accessibilityRole="button"
+              accessibilityLabel={monthName(month)}
               accessibilityState={{ selected }}
               onPress={() => update({ month })}
               style={[styles.chip, selected && styles.chipOn]}
@@ -111,11 +112,11 @@ export function TimeControls({
         <Text style={styles.value}>{value.day}</Text>
       </View>
       <View style={styles.stepRow}>
-        <Step label="−" onPress={() => update({ day: value.day - 1 })} />
+        <Step label="−" accessibilityLabel="Previous day" onPress={() => update({ day: value.day - 1 })} />
         <Text style={styles.dayReadout}>
           {value.day} / {days}
         </Text>
-        <Step label="+" onPress={() => update({ day: value.day + 1 })} />
+        <Step label="+" accessibilityLabel="Next day" onPress={() => update({ day: value.day + 1 })} />
       </View>
 
       <View style={styles.labelRow}>
@@ -129,6 +130,7 @@ export function TimeControls({
             <Pressable
               key={period.id}
               accessibilityRole="button"
+              accessibilityLabel={`${period.label}, ${period.hint}`}
               accessibilityState={{ selected }}
               onPress={() => update({ hour: period.hour, minute: 0 })}
               style={[styles.period, selected && styles.chipOn]}
@@ -140,8 +142,8 @@ export function TimeControls({
         })}
       </View>
       <View style={styles.stepRow}>
-        <Step label="− hour" onPress={() => update({ hour: value.hour - 1 })} />
-        <Step label="+ hour" onPress={() => update({ hour: value.hour + 1 })} />
+        <Step label="− hour" accessibilityLabel="Previous hour" onPress={() => update({ hour: value.hour - 1 })} />
+        <Step label="+ hour" accessibilityLabel="Next hour" onPress={() => update({ hour: value.hour + 1 })} />
       </View>
       <View style={styles.minutes}>
         {[0, 15, 30, 45].map((minute) => {
@@ -150,6 +152,7 @@ export function TimeControls({
             <Pressable
               key={minute}
               accessibilityRole="button"
+              accessibilityLabel={`${minute} minutes`}
               accessibilityState={{ selected }}
               onPress={() => update({ minute })}
               style={[styles.chip, selected && styles.chipOn]}
@@ -165,11 +168,13 @@ export function TimeControls({
 
 function Step({
   label,
+  accessibilityLabel,
   onPress,
   disabled = false,
   compact = false,
 }: {
   label: string;
+  accessibilityLabel: string;
   onPress: () => void;
   disabled?: boolean;
   compact?: boolean;
@@ -177,6 +182,7 @@ function Step({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}

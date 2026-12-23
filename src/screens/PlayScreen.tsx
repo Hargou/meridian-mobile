@@ -1,7 +1,7 @@
-import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLayoutScale } from '../hooks/useLayoutScale';
 import { PlaceEditor } from '../components/PlaceEditor';
 import { TimeControls } from '../components/TimeControls';
 import { Avatar, Button } from '../components/ui';
@@ -9,6 +9,8 @@ import { ZoomPhoto } from '../components/ZoomPhoto';
 import { resolveMediaUrl } from '../config';
 import { buildDraft, draftDelayMs, whenFromDraft } from '../lib/draft';
 import { remainingMs } from '../lib/clock';
+import { successFeedback, tickFeedback } from '../lib/feedback';
+import { shouldPulse } from '../lib/pulse';
 import { formatCountdown, formatWhen } from '../lib/format';
 import { useSession } from '../session/SessionProvider';
 import { clampYear, guessYearBounds } from '../lib/years';
@@ -47,6 +49,7 @@ function GuessPanel({
 }) {
   const round = state.round!;
   const insets = useSafeAreaInsets();
+  const layout = useLayoutScale();
   const source = round.yourGuess ?? round.yourDraft;
   const yearBounds = guessYearBounds(state.minYear, state.maxYear, whenFromDraft(source).year);
   const [tab, setTab] = useState<Tab>('place');
@@ -122,7 +125,7 @@ function GuessPanel({
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={styles.top}>
-        <Pressable accessibilityRole="button" onPress={() => confirmLeave(leave)} style={styles.leave}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Leave round" onPress={() => confirmLeave(leave)} style={styles.leave}>
           <Text style={styles.leaveText}>Leave</Text>
         </Pressable>
         <Text style={styles.round}>
@@ -168,7 +171,7 @@ function GuessPanel({
                     lng={lng}
                     placeName={placeName}
                     color={state.you.color}
-                    mapHeight={210}
+                    mapHeight={layout.playMap}
                     countdown={<Countdown endsAt={round.endsAt} offset={serverOffset} />}
                     onMapGesture={setMapGesture}
                     onChange={(nextLat, nextLng, name) => {
@@ -208,7 +211,7 @@ function GuessPanel({
                   if (!canLock || !live.current.payload) return;
                   setPending(true);
                   send({ type: 'guess', guess: live.current.payload });
-                  void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  successFeedback();
                   setTimeout(() => setPending(false), 700);
                 }}
               />
@@ -217,6 +220,7 @@ function GuessPanel({
           {state.canControl && (
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={confirmReveal ? 'Confirm reveal now' : 'Reveal early'}
               onPress={() => {
                 if (!confirmReveal) {
                   setConfirmReveal(true);
@@ -318,9 +322,12 @@ function Countdown({ endsAt, offset, haptic = false }: { endsAt: number | null; 
   useEffect(() => {
     if (remain == null) return;
     const clock = formatCountdown(remain);
-    if (!haptic || !clock.urgent || lastUrgent.current === clock.seconds) return;
+    if (!haptic || !shouldPulse(clock.seconds, lastUrgent.current)) {
+      if (clock.urgent) lastUrgent.current = clock.seconds;
+      return;
+    }
     lastUrgent.current = clock.seconds;
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    tickFeedback();
   }, [haptic, remain]);
   if (!endsAt || remain == null) return <Text style={styles.timer}>Untimed</Text>;
   const clock = formatCountdown(remain);

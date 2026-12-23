@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 import { Modal, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 import { regionForPoints, type MapPoint, type MapRegion } from '../lib/dates';
+import { modalAnimation, motionMs } from '../lib/motion';
 import { colors, fonts } from '../theme';
 
 export interface MapPin {
@@ -43,6 +45,7 @@ export function MapBoard({
   onGestureActive?: (active: boolean) => void;
 }) {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const inlineRef = useRef<MapView>(null);
   const fullRef = useRef<MapView>(null);
   const [expanded, setExpanded] = useState(false);
@@ -56,9 +59,10 @@ export function MapBoard({
       latitudeDelta: expanded ? 0.08 : 0.45,
       longitudeDelta: expanded ? 0.08 : 0.45,
     };
-    inlineRef.current?.animateToRegion(next, 420);
-    fullRef.current?.animateToRegion(next, 420);
-  }, [focus?.latitude, focus?.longitude, expanded]);
+    const duration = motionMs(reducedMotion, 420);
+    inlineRef.current?.animateToRegion(next, duration);
+    fullRef.current?.animateToRegion(next, duration);
+  }, [focus?.latitude, focus?.longitude, expanded, reducedMotion]);
 
   return (
     <>
@@ -87,7 +91,7 @@ export function MapBoard({
           <Text style={styles.attrib}>Maps</Text>
         </View>
       </View>
-      <Modal visible={expanded} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setExpanded(false)}>
+      <Modal visible={expanded} animationType={modalAnimation(reducedMotion)} presentationStyle="fullScreen" onRequestClose={() => setExpanded(false)}>
         <View style={[styles.full, { paddingTop: insets.top + 8, paddingBottom: Math.max(insets.bottom, 12) }]}>
           <View style={styles.fullBar}>
             <Text style={styles.fullTitle}>{onPick ? 'Drop a pin' : 'The map'}</Text>

@@ -1,9 +1,12 @@
 import { Image } from 'expo-image';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import { motionMs } from '../lib/motion';
 import { colors, fonts } from '../theme';
 
 export function ZoomPhoto({ uri, dark = false }: { uri: string; dark?: boolean }) {
+  const reducedMotion = useReducedMotion();
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [zoom, setZoom] = useState(1);
 
@@ -33,7 +36,7 @@ export function ZoomPhoto({ uri, dark = false }: { uri: string; dark?: boolean }
             source={{ uri }}
             style={{ width: box.width * zoom, height: box.height * zoom }}
             contentFit="contain"
-            transition={160}
+            transition={motionMs(reducedMotion, 160)}
             accessibilityLabel="Photograph"
           />
         )}

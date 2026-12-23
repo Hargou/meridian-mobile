@@ -48,7 +48,11 @@ function Root() {
     <View style={[styles.fill, dark && styles.dark]}>
       <StatusBar style={dark ? 'light' : 'dark'} />
       {syncing && (
-        <View style={[styles.banner, { top: insets.top + 6 }]}>
+        <View
+          accessibilityLiveRegion="polite"
+          accessibilityLabel="Reconnecting"
+          style={[styles.banner, { top: insets.top + 6 }]}
+        >
           <ActivityIndicator color={colors.card} />
           <Text style={styles.bannerText}>Reconnecting…</Text>
         </View>
@@ -58,9 +62,18 @@ function Root() {
       {phase === 'round' && <PlayScreen />}
       {phase === 'reveal' && <RevealScreen />}
       {phase === 'final' && <FinalScreen />}
-      <View pointerEvents="box-none" style={[styles.toasts, { bottom: insets.bottom + 12 }]}>
+      <View
+        pointerEvents="box-none"
+        style={[styles.toasts, { bottom: insets.bottom + (phase === 'round' || phase === 'lobby' ? 78 : 12) }]}
+      >
         {session.toasts.map((toast) => (
-          <Pressable key={toast.id} onPress={() => session.dismissToast(toast.id)} style={styles.toast}>
+          <Pressable
+            key={toast.id}
+            accessibilityRole="button"
+            accessibilityLabel={`Dismiss ${toast.text}`}
+            onPress={() => session.dismissToast(toast.id)}
+            style={styles.toast}
+          >
             <Text style={styles.toastText}>{toast.text}</Text>
           </Pressable>
         ))}

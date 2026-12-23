@@ -1,13 +1,16 @@
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import { modalAnimation } from '../lib/motion';
 import { colors, fonts } from '../theme';
 import { Button, Kicker } from './ui';
 
 export function ScoringSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   return (
-    <Modal visible={open} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={styles.back} onPress={onClose}>
+    <Modal visible={open} animationType={modalAnimation(reducedMotion)} transparent onRequestClose={onClose}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close scoring" style={styles.back} onPress={onClose}>
         <Pressable style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 18) }]} onPress={() => undefined}>
           <Kicker>Scoring</Kicker>
           <Text style={styles.title}>Five thousand for place. Five thousand for time.</Text>

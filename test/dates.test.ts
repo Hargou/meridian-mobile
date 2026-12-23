@@ -6,8 +6,8 @@ import { NEUTRAL_WHEN } from '../src/types';
 
 describe('date and location helpers', () => {
   it('reads creationTime in seconds or milliseconds', () => {
-    const seconds = partsFromEpoch(1_592_222_400);
-    const millis = partsFromEpoch(1_592_222_400_000);
+    const seconds = partsFromEpoch(1_577_836_800);
+    const millis = partsFromEpoch(1_577_836_800_000);
     assert.ok(seconds);
     assert.deepEqual(seconds, millis);
     assert.equal(seconds?.year, 2020);

@@ -1,9 +1,9 @@
-import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { API_ORIGIN } from '../config';
 import { createApi } from '../lib/api';
 import { cleanPlaceName, coordinateLabel } from '../lib/dates';
+import { tapFeedback } from '../lib/feedback';
 import type { PlaceHit } from '../types';
 import { colors, fonts, hit } from '../theme';
 import { MapBoard } from './MapBoard';
@@ -67,7 +67,7 @@ export function PlaceEditor({
   }, [query]);
 
   async function choose(nextLat: number, nextLng: number, name?: string) {
-    void Haptics.selectionAsync();
+    tapFeedback();
     setFocus({ latitude: nextLat, longitude: nextLng });
     let place = name ? cleanPlaceName(name) : '';
     if (!place) {
@@ -87,6 +87,7 @@ export function PlaceEditor({
         onChangeText={setQuery}
         placeholder="Search a city or landmark"
         placeholderTextColor={colors.muted}
+        accessibilityLabel="Search a city or landmark"
         autoCorrect={false}
         style={styles.input}
       />

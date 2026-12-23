@@ -36,6 +36,7 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
@@ -98,6 +99,7 @@ export function Field({
         placeholder={placeholder}
         placeholderTextColor={colors.muted}
         testID={testID}
+        accessibilityLabel={label}
         autoCapitalize={autoCapitalize}
         autoCorrect={autoCorrect}
         maxLength={maxLength}
@@ -158,6 +160,7 @@ export function ToggleRow({
   return (
     <Pressable
       accessibilityRole="switch"
+      accessibilityLabel={title}
       accessibilityState={{ checked: value }}
       onPress={() => onChange(!value)}
       style={styles.toggle}

@@ -1,12 +1,13 @@
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ReactionBar } from '../components/ReactionBar';
 import { Avatar, Button, Kicker, Mast } from '../components/ui';
 import { resolveMediaUrl } from '../config';
 import { formatDistance, formatPoints, formatTimeGap } from '../lib/format';
+import { useLayoutScale } from '../hooks/useLayoutScale';
 import { awardsFor } from '../lib/recap';
 import { useSession } from '../session/SessionProvider';
 import { colors, fonts } from '../theme';
@@ -14,6 +15,7 @@ import { colors, fonts } from '../theme';
 export function FinalScreen() {
   const session = useSession();
   const insets = useSafeAreaInsets();
+  const layout = useLayoutScale();
   const state = session.state;
   const final = state?.final;
   const [again, setAgain] = useState(false);
@@ -30,13 +32,13 @@ export function FinalScreen() {
     >
       <Mast
         right={
-          <Text style={styles.home} onPress={session.leave}>
-            Home
-          </Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back to home" onPress={session.leave}>
+            <Text style={styles.home}>Home</Text>
+          </Pressable>
         }
       />
       <Kicker>That’s a wrap</Kicker>
-      <Text style={styles.title}>{top[0] ? `${top[0].name} takes the table.` : 'No scores this game.'}</Text>
+      <Text style={[styles.title, layout.short && styles.titleShort]}>{top[0] ? `${top[0].name} takes the table.` : 'No scores this game.'}</Text>
       {state.settings.guessOwner ? (
         <Text style={styles.ownerNote}>Guessing who took the photo was on. A correct name added 1,000.</Text>
       ) : null}
@@ -142,7 +144,12 @@ export function FinalScreen() {
         <View style={styles.credits}>
           <Text style={styles.section}>Demo photo credits</Text>
           {final.credits.map((credit) => (
-            <Text key={credit.source} style={styles.credit} onPress={() => void Linking.openURL(credit.source)}>
+            <Text
+              key={credit.source}
+              accessibilityRole="link"
+              style={styles.credit}
+              onPress={() => void Linking.openURL(credit.source).catch(() => session.toast('Could not open that credit.'))}
+            >
               {credit.title}
               {'\n'}
               <Text style={styles.creditMeta}>
@@ -161,6 +168,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 18, gap: 12 },
   home: { fontFamily: fonts.semibold, color: colors.accent, fontSize: 16, paddingVertical: 10 },
   title: { fontFamily: fonts.serif, fontSize: 38, lineHeight: 40, color: colors.ink },
+  titleShort: { fontSize: 30, lineHeight: 32 },
   ownerNote: { fontFamily: fonts.sans, color: colors.inkSoft, fontSize: 15, lineHeight: 21 },
   podium: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   pod: {

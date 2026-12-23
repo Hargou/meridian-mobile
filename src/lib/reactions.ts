@@ -11,18 +11,14 @@ export interface ReactionEvent {
   playerId: string;
 }
 
-/** Read a reaction the server echoed (nested { type: 'reaction', reaction } or flat). */
+/** Read a reaction the server echoed. Unknown shapes are ignored so an older server stays quiet. */
 export function parseReaction(data: unknown): ReactionEvent | null {
   if (!data || typeof data !== 'object') return null;
   const record = data as Record<string, unknown>;
   if (record.type !== 'react' && record.type !== 'reaction') return null;
-  const payload =
-    record.reaction && typeof record.reaction === 'object'
-      ? (record.reaction as Record<string, unknown>)
-      : record;
-  const emoji = payload.emoji;
+  const emoji = record.emoji;
   if (!isReactionEmoji(emoji)) return null;
-  const name = typeof payload.name === 'string' && payload.name.trim() ? payload.name.trim() : 'Someone';
-  const playerId = typeof payload.playerId === 'string' ? payload.playerId : '';
+  const name = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : 'Someone';
+  const playerId = typeof record.playerId === 'string' ? record.playerId : '';
   return { emoji, name, playerId };
 }

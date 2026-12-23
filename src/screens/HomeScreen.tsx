@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScoringSheet } from '../components/ScoringSheet';
+import { useLayoutScale } from '../hooks/useLayoutScale';
 import { TimerField } from '../components/TimerField';
 import { Button, ErrorText, Field, Kicker, Segment, ToggleRow } from '../components/ui';
 import { ApiError } from '../lib/api';
@@ -21,6 +22,7 @@ const ROUNDS: { value: RoundSetting; label: string }[] = [
 export function HomeScreen() {
   const session = useSession();
   const insets = useSafeAreaInsets();
+  const layout = useLayoutScale();
   const [name, setName] = useState(session.savedName);
   const [code, setCode] = useState(session.initialCode);
   const [joining, setJoining] = useState(Boolean(session.initialCode));
@@ -88,14 +90,18 @@ export function HomeScreen() {
           <Text style={styles.issue}>№ 01</Text>
         </View>
         <Kicker>A camera-roll party game</Kicker>
-        <Text style={styles.display}>
+        <Text style={[styles.display, { fontSize: layout.homeTitle, lineHeight: layout.homeLine }]}>
           When was this taken, <Text style={styles.em}>and where?</Text>
         </Text>
-        <View style={styles.steps}>
-          <Step n="01" text="Add photos from the roll. The date and place stay on your phone until you accept one." />
-          <Step n="02" text="Everyone else drops a pin, a year, and a time of day." />
-          <Step n="03" text="Closest place and closest time take the round." />
-        </View>
+        {layout.short ? (
+          <Text style={styles.fine}>Add photos from the roll, then guess when and where each one was taken.</Text>
+        ) : (
+          <View style={styles.steps}>
+            <Step n="01" text="Add photos from the roll. The date and place stay on your phone until you accept one." />
+            <Step n="02" text="Everyone else drops a pin, a year, and a time of day." />
+            <Step n="03" text="Closest place and closest time take the round." />
+          </View>
+        )}
         {savedRoom && session.rejoinReady ? (
           <View style={styles.rejoin}>
             <Text style={styles.rejoinKicker}>Still at the table</Text>
@@ -183,7 +189,7 @@ export function HomeScreen() {
         />
         <Text style={styles.fine}>
           Photos are resized on your phone. Place data is stripped before anyone else sees the picture.{' '}
-          <Text style={styles.link} onPress={() => setScoring(true)}>
+          <Text accessibilityRole="button" style={styles.link} onPress={() => setScoring(true)}>
             How scoring works
           </Text>
         </Text>

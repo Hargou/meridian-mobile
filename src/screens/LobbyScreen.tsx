@@ -1,14 +1,16 @@
 import * as Clipboard from 'expo-clipboard';
-import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { RoomQr } from '../components/RoomQr';
 import { PhotoRoulette } from '../components/PhotoRoulette';
+import { useLayoutScale } from '../hooks/useLayoutScale';
 import { ScoringSheet } from '../components/ScoringSheet';
 import { TimerField } from '../components/TimerField';
 import { Avatar, Button, Kicker, Lede, Mast, Segment, ToggleRow } from '../components/ui';
 import { inviteMessage, resolveMediaUrl, roomLink } from '../config';
+import { confirmFeedback } from '../lib/feedback';
 import { slotCount, timerLabel } from '../lib/settings';
 import { useSession } from '../session/SessionProvider';
 import type { RoundSetting, Settings } from '../types';
@@ -24,6 +26,7 @@ const ROUNDS: { value: RoundSetting; label: string }[] = [
 export function LobbyScreen() {
   const session = useSession();
   const insets = useSafeAreaInsets();
+  const layout = useLayoutScale();
   const state = session.state;
   const [roulette, setRoulette] = useState(false);
   const [scoring, setScoring] = useState(false);
@@ -61,22 +64,29 @@ export function LobbyScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Mast
           right={
-            <Pressable accessibilityRole="button" onPress={() => confirmLeave(session.leave)} style={styles.leave}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Leave room" onPress={() => confirmLeave(session.leave)} style={styles.leave}>
               <Text style={styles.leaveText}>Leave</Text>
             </Pressable>
           }
         />
         <Kicker>Room</Kicker>
-        <Text style={styles.code} testID="room-code">
+        <Text
+          style={[styles.code, { fontSize: layout.roomCode, lineHeight: layout.roomCode + 6, letterSpacing: layout.roomCodeSpacing }]}
+          testID="room-code"
+          accessibilityLabel={`Room code ${state.code}`}
+        >
           {state.code}
         </Text>
+        <RoomQr url={link} code={state.code} size={layout.qrSize} />
         <View style={styles.shareRow}>
           <Button
             kind="line"
             label="Copy code"
             style={styles.shareBtn}
             onPress={() => {
-              void Clipboard.setStringAsync(state.code).then(() => session.toast('Code copied'));
+              void Clipboard.setStringAsync(state.code)
+                .then(() => session.toast('Code copied'))
+                .catch(() => session.toast('Could not copy the code.'));
             }}
           />
           <Button kind="line" label="Share" style={styles.shareBtn} onPress={() => void share()} />
@@ -109,7 +119,7 @@ export function LobbyScreen() {
           <Text style={styles.banner}>The Archive brought {archive.photoCount} photographs. Guess every one.</Text>
         )}
         {!state.demo && humans.length < 2 && (
-          <Text style={styles.banner}>You’re the only one here. Play your own photos as solo practice, or share the code.</Text>
+          <Text style={styles.banner}>You’re the only one here. Share the code, or let your partner scan the QR code to join in Safari.</Text>
         )}
 
         <Text style={styles.section}>Settings</Text>
@@ -129,7 +139,7 @@ export function LobbyScreen() {
             {`${state.settings.rounds === 'all' ? 'All photos' : `${state.settings.rounds} rounds`} · ${timerLabel(state.settings.timerSec)}${state.settings.guessOwner ? ' · guess the owner' : ''}`}
           </Lede>
         )}
-        <Pressable accessibilityRole="button" onPress={() => setScoring(true)} style={styles.textBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="How scoring works" onPress={() => setScoring(true)} style={styles.textBtn}>
           <Text style={styles.textBtnLabel}>How scoring works</Text>
         </Pressable>
 
@@ -189,7 +199,7 @@ export function LobbyScreen() {
             onPress={() => {
               setStarting(true);
               session.send({ type: 'start' });
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              confirmFeedback();
               setTimeout(() => setStarting(false), 800);
             }}
           />

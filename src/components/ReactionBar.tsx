@@ -1,5 +1,5 @@
-import * as Haptics from 'expo-haptics';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { tapFeedback } from '../lib/feedback';
 import { REACTION_EMOJI } from '../lib/reactions';
 import { useSession } from '../session/SessionProvider';
 import { colors, fonts } from '../theme';
@@ -16,7 +16,7 @@ export function ReactionBar() {
             accessibilityRole="button"
             accessibilityLabel={`React ${emoji}`}
             onPress={() => {
-              void Haptics.selectionAsync();
+              tapFeedback();
               session.react(emoji);
             }}
             style={styles.pill}
